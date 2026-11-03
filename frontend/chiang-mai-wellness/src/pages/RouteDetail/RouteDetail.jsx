@@ -30,6 +30,9 @@ import "./RouteDetail.css";
 const API_BASE_URL = "http://localhost:8080/api";
 const DEFAULT_CENTER = [18.7883, 98.9853];
 
+// 🗺️ Cache เก็บพิกัดแนวถนนจริงของ OSRM ในหน่วยความจำ (แสดงผลทันที 0ms เมื่อเปิดดูซ้ำ)
+const routePolylineCache = new Map();
+
 export const SKY_DOCTOR_HUBS = [
   {
     licenseId: "SKYDOC-INTHANON-01",
@@ -297,10 +300,12 @@ export default function RouteDetail() {
   const mapRef = useRef(null);
   const hubsLayerRef = useRef(null);
   const districtLayerRef = useRef(null);
+  const routeLineGroupRef = useRef(null);
   const routingControlRef = useRef(null);
   const routeBoundsRef = useRef(null);
   const hubMarkersRef = useRef(new Map());
   const hubHighlightRef = useRef(null);
+  const displayedWellnessHubsRef = useRef([]);
 
   const getCategoryInfo = useCallback((hub) => {
     if (!hub) {
@@ -639,6 +644,8 @@ export default function RouteDetail() {
     activeFilters,
   ]);
 
+  displayedWellnessHubsRef.current = displayedWellnessHubs;
+
   useEffect(() => {
     const map = mapRef.current;
     const mapContainer = mapContainerRef.current;
@@ -689,8 +696,9 @@ export default function RouteDetail() {
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
     }).addTo(map);
 
-    hubsLayerRef.current = L.layerGroup().addTo(map);
+    routeLineGroupRef.current = L.layerGroup().addTo(map);
     districtLayerRef.current = L.layerGroup().addTo(map);
+    hubsLayerRef.current = L.layerGroup().addTo(map);
 
     map.on("popupclose", () => {
       if (hubHighlightRef.current) {
@@ -703,6 +711,31 @@ export default function RouteDetail() {
       }
     });
 
+    const handlePopupDetailClick = (e) => {
+      const btn = e.target.closest(".route-hub-popup__button");
+      if (!btn) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+
+      e.preventDefault();
+      const licenseId = btn.getAttribute("data-license-id");
+      if (!licenseId) return;
+
+      const currentHubs = displayedWellnessHubsRef.current || [];
+      const targetHub = currentHubs.find(
+        (h) => String(h.licenseId || h.wellnessHubId) === String(licenseId)
+      ) || null;
+
+      navigate(`/wellness-hubs/${licenseId}?fromRoute=${normalizedRouteId}`, {
+        state: {
+          fromRouteId: normalizedRouteId,
+          routeName: routeData?.routeName || "",
+          hubData: targetHub,
+        },
+      });
+    };
+
+    mapContainer.addEventListener("click", handlePopupDetailClick);
+
     const timer = setTimeout(() => {
       if (mapRef.current === map && isMapReady(map, mapContainer)) {
         map.invalidateSize();
@@ -711,8 +744,15 @@ export default function RouteDetail() {
 
     return () => {
       clearTimeout(timer);
+      mapContainer.removeEventListener("click", handlePopupDetailClick);
       hubMarkersRef.current.clear();
       hubHighlightRef.current = null;
+      if (routeLineGroupRef.current) {
+        try {
+          routeLineGroupRef.current.clearLayers();
+        } catch { }
+        routeLineGroupRef.current = null;
+      }
       if (routingControlRef.current) {
         try {
           const ctrl = routingControlRef.current;
@@ -734,17 +774,21 @@ export default function RouteDetail() {
         delete mapContainer._leaflet_id;
       }
     };
-  }, [loading, error, routeData]);
+  }, [loading, error, routeData, navigate, normalizedRouteId]);
 
-  // 🚗 2. คำนวณเส้นทาง OSRM ตามถนนจริง และปักหมุดอำเภอ
+  // 🚗 2. คำนวณเส้นทางและปักหมุดอำเภอ (แสดงผลเส้นสีเขียวทันที 0ms + แคชแนวถนนจริง)
   useEffect(() => {
     const map = mapRef.current;
     const districtLayer = districtLayerRef.current;
+    const routeLineGroup = routeLineGroupRef.current;
     const mapContainer = mapContainerRef.current;
 
     if (!map || !districtLayer || !mapContainer || !isMapReady(map, mapContainer)) return;
 
     districtLayer.clearLayers();
+    if (routeLineGroup) {
+      routeLineGroup.clearLayers();
+    }
 
     visibleDistricts.forEach((district, index) => {
       const coords = extractLatLng(district);
@@ -768,21 +812,9 @@ export default function RouteDetail() {
       `);
     });
 
-    const activeRouting = routingControlRef.current;
-    if (activeRouting) {
-      try {
-        activeRouting.off();
-        if (activeRouting._map === map) {
-          map.removeControl(activeRouting);
-        }
-      } catch { }
-      routingControlRef.current = null;
-    }
-
     const waypoints = visibleDistricts
       .map((d) => extractLatLng(d))
-      .filter(Boolean)
-      .map((c) => L.latLng(c.lat, c.lng));
+      .filter(Boolean);
 
     if (waypoints.length === 0) {
       routeBoundsRef.current = null;
@@ -790,55 +822,101 @@ export default function RouteDetail() {
     }
 
     try {
-      const bounds = L.latLngBounds(waypoints);
+      const bounds = L.latLngBounds(waypoints.map((c) => L.latLng(c.lat, c.lng)));
       routeBoundsRef.current = bounds.isValid() ? bounds : null;
     } catch {
       routeBoundsRef.current = null;
     }
 
-    let routingControlInstance = null;
+    if (waypoints.length >= 2 && routeLineGroup) {
+      const directPoints = waypoints.map((w) => [w.lat, w.lng]);
 
-    if (waypoints.length >= 2) {
-      try {
-        routingControlInstance = L.Routing.control({
-          waypoints,
-          router: L.Routing.osrmv1({
-            serviceUrl: "https://router.project-osrm.org/route/v1",
-            timeout: 15000,
-          }),
-          lineOptions: {
-            styles: [
-              { color: "#000000", weight: 7, opacity: 0.9 },
-              { color: "#147D72", weight: 4, opacity: 1 },
-            ],
-          },
-          createMarker: () => null,
-          show: false,
-          addWaypoints: false,
-          draggableWaypoints: false,
-          fitSelectedRoutes: false,
-        });
+      // ⚡ 1. แสดงเส้นทางสีเขียวทันที (0ms Instant Preview)
+      // ผู้ใช้จะเห็นเส้นสีเขียวเชื่อมต่อระหว่างอำเภอทันทีโดยไม่ต้องรอโหลด OSRM จากต่างประเทศ
+      const outlinePolyline = L.polyline(directPoints, {
+        color: "#000000",
+        weight: 7,
+        opacity: 0.9,
+        lineCap: "round",
+        lineJoin: "round",
+      }).addTo(routeLineGroup);
 
-        routingControlInstance.addTo(map);
-        routingControlRef.current = routingControlInstance;
-      } catch (err) {
-        console.warn("Routing creation error:", err);
-      }
-    }
+      const innerPolyline = L.polyline(directPoints, {
+        color: "#147D72",
+        weight: 4,
+        opacity: 1,
+        lineCap: "round",
+        lineJoin: "round",
+      }).addTo(routeLineGroup);
 
-    return () => {
-      if (routingControlInstance) {
-        try {
-          routingControlInstance.off();
-          if (routingControlInstance._map === map) {
-            map.removeControl(routingControlInstance);
+      // ⚡ 2. ตรวจสอบ Cache (ถ้าเคยโหลดเส้นทางนี้แล้ว นำมาแสดงผลทันที 0ms)
+      const cacheKey = `osrm_route_${waypoints
+        .map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`)
+        .join("_")}`;
+
+      const cachedData =
+        routePolylineCache.get(cacheKey) ||
+        (() => {
+          try {
+            const stored = sessionStorage.getItem(cacheKey);
+            return stored ? JSON.parse(stored) : null;
+          } catch {
+            return null;
           }
-        } catch { }
-        if (routingControlRef.current === routingControlInstance) {
-          routingControlRef.current = null;
-        }
+        })();
+
+      if (cachedData && Array.isArray(cachedData) && cachedData.length > 0) {
+        outlinePolyline.setLatLngs(cachedData);
+        innerPolyline.setLatLngs(cachedData);
+        return;
       }
-    };
+
+      // ⚡ 3. ดึงเส้นทางตามแนวถนนจริง (OSRM Road Network) ในเบื้องหลัง
+      // เมื่อได้ข้อมูลมาจะอัปเดตเส้นให้โค้งเว้าตามถนนจริงอย่างราบรื่น
+      const coordsParam = waypoints.map((w) => `${w.lng},${w.lat}`).join(";");
+      const controller = new AbortController();
+
+      const fetchRoadRoute = async () => {
+        try {
+          const timeoutId = setTimeout(() => controller.abort(), 6000);
+          const res = await fetch(
+            `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson`,
+            { signal: controller.signal }
+          );
+          clearTimeout(timeoutId);
+
+          if (!res.ok) return;
+          const data = await res.json();
+
+          if (
+            data.code === "Ok" &&
+            Array.isArray(data.routes) &&
+            data.routes.length > 0 &&
+            data.routes[0].geometry?.coordinates
+          ) {
+            const roadPoints = data.routes[0].geometry.coordinates.map(
+              ([lng, lat]) => [lat, lng]
+            );
+
+            outlinePolyline.setLatLngs(roadPoints);
+            innerPolyline.setLatLngs(roadPoints);
+
+            routePolylineCache.set(cacheKey, roadPoints);
+            try {
+              sessionStorage.setItem(cacheKey, JSON.stringify(roadPoints));
+            } catch { }
+          }
+        } catch {
+          // หาก OSRM ตอบสนองช้า หรือเครือข่ายขัดข้อง เส้นทางสีเขียวที่วาดไว้ตั้งแต่ต้น (Tier 1) จะยังคงแสดงผลอยู่อย่างสวยงาม
+        }
+      };
+
+      fetchRoadRoute();
+
+      return () => {
+        controller.abort();
+      };
+    }
   }, [visibleDistricts]);
 
   const removeHubHighlight = useCallback(() => {
@@ -953,6 +1031,7 @@ export default function RouteDetail() {
       const safeDescription = escapeHtml(hub.wellnessHubDescription || "");
       const safeImage = escapeHtml(imageSource);
       const safeLicenseId = escapeHtml(licenseId);
+      const safeRouteId = escapeHtml(String(normalizedRouteId || ""));
       const primaryTel = safeTel.split(",")[0]?.trim() || "1669";
 
       const popupHtml = `
@@ -1054,7 +1133,7 @@ export default function RouteDetail() {
                 `
           : hasValue(licenseId)
             ? `
-                  <a href="/wellness-hubs/${safeLicenseId}" target="_blank" rel="noopener noreferrer" class="route-hub-popup__button" data-license-id="${safeLicenseId}">
+                  <a href="/wellness-hubs/${safeLicenseId}?fromRoute=${safeRouteId}" class="route-hub-popup__button" data-license-id="${safeLicenseId}">
                     <span>ดูรายละเอียดเพิ่มเติม</span>
                     <span class="route-hub-popup__button-arrow" aria-hidden="true">↗</span>
                   </a>

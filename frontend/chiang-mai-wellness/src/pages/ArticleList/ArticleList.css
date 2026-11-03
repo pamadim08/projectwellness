@@ -131,62 +131,87 @@
 .article-list-content {
   position: relative;
   z-index: 2;
-
-  margin-top: -90px;
+  margin-top: -92px;
   padding-bottom: 100px;
 }
 
 /* ==========================================================================
-   SEARCH
+   SEARCH (UNIFIED WITH ROUTE LIST)
    ========================================================================== */
 
 .article-list-search-section {
+  position: relative;
   padding: 32px 36px;
   background: #ffffff;
   border: 1px solid rgba(6, 35, 29, 0.08);
   border-radius: 24px;
   box-shadow: 0 20px 45px rgba(6, 35, 29, 0.08);
+  overflow: hidden;
+}
+
+.article-list-search-section::after {
+  content: "";
+  position: absolute;
+  right: -80px;
+  top: -40px;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(210, 238, 181, 0.55) 0%,
+    rgba(210, 238, 181, 0.18) 45%,
+    rgba(210, 238, 181, 0) 75%
+  );
+  pointer-events: none;
 }
 
 .article-list-search-heading {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  margin-bottom: 20px;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
 }
 
 .article-list-search-heading h2 {
-  margin: 0;
-  color: #06231d;
-  font-size: 24px;
+  font-family: "Anuphan", sans-serif;
+  font-size: 26px;
   font-weight: 800;
-  line-height: 1.3;
+  letter-spacing: -0.02em;
+  color: #06231d;
+  margin: 0;
 }
 
 .article-list-search-heading p {
-  margin: 4px 0 0;
+  font-family: "Anuphan", sans-serif;
+  margin-top: 6px;
+  margin-bottom: 0;
+  font-size: 14px;
   color: #64748b;
-  font-size: 13.5px;
-  line-height: 1.5;
 }
 
 .article-list-search-row {
-  display: block;
+  position: relative;
+  z-index: 2;
+  margin-top: 20px;
 }
 
 .article-list-search-input {
   position: relative;
+  display: flex;
+  align-items: center;
 }
 
 .article-list-search-input > svg {
   position: absolute;
-  top: 50%;
   left: 18px;
   width: 20px;
   height: 20px;
   color: #94a3b8;
-  transform: translateY(-50%);
   pointer-events: none;
 }
 
@@ -199,7 +224,7 @@
   border: 1.5px solid #e2e8f0;
   border-radius: 14px;
   outline: none;
-  font: inherit;
+  font-family: "Anuphan", sans-serif;
   font-size: 15px;
   box-sizing: border-box;
   transition: all 0.2s ease;
@@ -207,6 +232,7 @@
 
 .article-list-search-input input::placeholder {
   color: #94a3b8;
+  font-family: "Anuphan", sans-serif;
 }
 
 .article-list-search-input input:hover {
@@ -222,24 +248,21 @@
 
 .article-list-search-input > button {
   position: absolute;
-  top: 50%;
-  right: 14px;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  color: #64748b;
+  right: 16px;
   background: transparent;
-  border: 0;
-  border-radius: 50%;
+  border: none;
+  color: #64748b;
   cursor: pointer;
-  transform: translateY(-50%);
-  transition: background 0.2s ease;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  transition: background-color 0.2s ease;
 }
 
 .article-list-search-input > button:hover {
-  background: #e2e8f0;
+  background: #e6eae4;
   color: #0f172a;
 }
 
@@ -250,47 +273,25 @@
 .article-list-filter-toggle {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 8px;
-  min-width: 110px;
   height: 52px;
-  padding: 0 20px;
-  color: #1e293b;
+  padding: 0 22px;
+  border-radius: 14px;
   background: #f8fafc;
   border: 1.5px solid #e2e8f0;
-  border-radius: 14px;
-  font: inherit;
-  font-size: 14px;
+  color: #1e293b;
+  font-family: "Anuphan", sans-serif;
+  font-size: 14.5px;
   font-weight: 750;
+  box-shadow: 0 2px 6px rgba(6, 35, 29, 0.04);
   cursor: pointer;
-  box-sizing: border-box;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.article-list-filter-toggle:hover {
-  color: #059669;
-  background: #ffffff;
-  border-color: #059669;
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.15);
-}
-
-.article-list-filter-toggle--active {
-  color: #ffffff;
-  background: linear-gradient(135deg, #059669 0%, #0d9488 100%);
-  border-color: transparent;
-  box-shadow: 0 4px 14px rgba(5, 150, 105, 0.3);
-}
-
-.article-list-filter-toggle--active:hover {
-  background: linear-gradient(135deg, #047857 0%, #0f766e 100%);
-  border-color: transparent;
-  color: #ffffff;
-}
-
 .article-list-filter-toggle svg {
-  width: 17px;
-  height: 17px;
+  width: 18px;
+  height: 18px;
+  color: #059669;
 }
 
 .article-list-filter-panel {

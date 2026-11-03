@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import {
   ArrowLeft,
@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 
 import { MapContainer, Marker, Popup, TileLayer } from "react-leaflet";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import LoadingState from "../../Components/LoadingState/LoadingState";
 import {
@@ -438,9 +438,51 @@ function getNavigationUrl(hub) {
 export default function WellnessHubDetail() {
   const { hubId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
 
-  const [hub, setHub] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const fromRouteId = location.state?.fromRouteId || searchParams.get("fromRoute") || "";
+  const initialRouteName = location.state?.routeName || "";
+  const initialHubData = location.state?.hubData || null;
+
+  const [fromRouteName, setFromRouteName] = useState(initialRouteName);
+
+  // If fromRouteId exists but fromRouteName was not in state (e.g. reload), fetch route name in background
+  useEffect(() => {
+    if (fromRouteId && !fromRouteName) {
+      axios
+        .get(`${API_BASE_URL}/home/routes/${fromRouteId}`)
+        .then((res) => {
+          if (res.data?.routeName) {
+            setFromRouteName(res.data.routeName);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [fromRouteId, fromRouteName]);
+
+  const [hub, setHub] = useState(() => {
+    if (
+      initialHubData &&
+      String(initialHubData.licenseId || initialHubData.wellnessHubId) === String(hubId)
+    ) {
+      return initialHubData;
+    }
+    return null;
+  });
+
+  const hubRef = useRef(hub);
+  hubRef.current = hub;
+
+  const [loading, setLoading] = useState(() => {
+    if (
+      initialHubData &&
+      String(initialHubData.licenseId || initialHubData.wellnessHubId) === String(hubId)
+    ) {
+      return false;
+    }
+    return true;
+  });
   const [error, setError] = useState("");
   const [imageError, setImageError] = useState(false);
   const [copiedAddress, setCopiedAddress] = useState(false);
@@ -464,7 +506,9 @@ export default function WellnessHubDetail() {
       return;
     }
 
-    setLoading(true);
+    if (!hubRef.current) {
+      setLoading(true);
+    }
     setError("");
     setImageError(false);
 
@@ -477,15 +521,19 @@ export default function WellnessHubDetail() {
       );
 
       if (!response.data || !response.data.licenseId) {
-        setHub(null);
-        setError("ไม่พบข้อมูลสถานประกอบการที่ต้องการ");
+        if (!hubRef.current) {
+          setHub(null);
+          setError("ไม่พบข้อมูลสถานประกอบการที่ต้องการ");
+        }
         return;
       }
 
-      setHub(response.data);
+      setHub((prev) => ({ ...(prev || {}), ...response.data }));
     } catch (requestError) {
-      setHub(null);
-      setError(getErrorMessage(requestError));
+      if (!hubRef.current) {
+        setHub(null);
+        setError(getErrorMessage(requestError));
+      }
     } finally {
       setLoading(false);
     }
@@ -546,7 +594,7 @@ export default function WellnessHubDetail() {
   const navigationUrl = useMemo(() => getNavigationUrl(hub), [hub]);
 
   const markerIcon = useMemo(
-    () => (hub ? getCategoryMarkerIcon(hub) : null),
+    () => getCategoryMarkerIcon(hub || "C01"),
     [hub],
   );
 
@@ -610,10 +658,17 @@ export default function WellnessHubDetail() {
                 <RefreshCw />
                 ลองใหม่อีกครั้ง
               </button>
-              <Link to="/">
-                <ArrowLeft />
-                กลับหน้าหลัก
-              </Link>
+              {fromRouteId ? (
+                <Link to={`/wellness-routes/${fromRouteId}`}>
+                  <ArrowLeft />
+                  กลับสู่เส้นทาง: {fromRouteName || `#${fromRouteId}`}
+                </Link>
+              ) : (
+                <Link to="/">
+                  <ArrowLeft />
+                  กลับหน้าหลัก
+                </Link>
+              )}
             </div>
           </section>
         </div>
@@ -634,20 +689,44 @@ export default function WellnessHubDetail() {
         <div className="hub-detail-container">
           {/* TOP BAR */}
           <div className="hub-detail-hero__topbar">
-            <button
-              type="button"
-              className="hub-detail-back"
-              onClick={() => navigate(-1)}
-              aria-label="ย้อนกลับ"
-            >
-              <ArrowLeft />
-              <span>ย้อนกลับ</span>
-            </button>
+            {fromRouteId ? (
+              <Link
+                to={`/wellness-routes/${fromRouteId}`}
+                className="hub-detail-back hub-detail-back--route"
+                aria-label={`กลับสู่เส้นทาง: ${fromRouteName || "เส้นทางท่องเที่ยว"}`}
+              >
+                <ArrowLeft />
+                <span>
+                  กลับสู่เส้นทาง:{" "}
+                  <strong>{fromRouteName || `เส้นทาง #${fromRouteId}`}</strong>
+                </span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                className="hub-detail-back"
+                onClick={() => navigate(-1)}
+                aria-label="ย้อนกลับ"
+              >
+                <ArrowLeft />
+                <span>ย้อนกลับ</span>
+              </button>
+            )}
           </div>
 
           {/* MAIN HERO CONTENT */}
           <div className="hub-detail-hero__main">
             <div className="hub-detail-hero__tags">
+              {fromRouteId && (
+                <Link
+                  to={`/wellness-routes/${fromRouteId}`}
+                  className="hub-detail-tag hub-detail-tag--route"
+                  title="จุดแวะในเส้นทางนี้ คลิกเพื่อดูเส้นทาง"
+                >
+                  <Navigation size={13} />
+                  <span>ในเส้นทาง: {fromRouteName || `#${fromRouteId}`}</span>
+                </Link>
+              )}
               {hasValue(hub.categoryName) && (
                 <span className="hub-detail-tag hub-detail-tag--category">
                   <i className={`fa-solid ${catInfo.icon}`} />
