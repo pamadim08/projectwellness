@@ -1,27 +1,18 @@
 package com.example.wellness.service;
 
+import com.example.wellness.dto.MainRouteDTO;
 import com.example.wellness.model.Category;
 import com.example.wellness.model.District;
 import com.example.wellness.model.MainRoute;
 import com.example.wellness.model.MainRouteDetail;
-import com.example.wellness.repository.CategoryRepository;
-import com.example.wellness.repository.DistrictRepository;
-import com.example.wellness.repository.EmergencyServiceRepository;
-import com.example.wellness.repository.MainRouteRepository;
-import com.example.wellness.repository.WellnessHubRepository;
+import com.example.wellness.repository.*;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
 import java.util.stream.Collectors;
 
 @Service
@@ -35,6 +26,8 @@ public class MainRouteService {
     private final CategoryRepository categoryRepository;
     private final WellnessHubRepository wellnessHubRepository;
     private final EmergencyServiceRepository emergencyServiceRepository;
+    private final MainRouteDetailRepository mainRouteDetailRepository; // 🆕 เพิ่มบรรทัดนี้
+    private final SupabaseStorageService supabaseStorageService;
     private final ObjectMapper objectMapper;
 
     public MainRouteService(
@@ -42,12 +35,16 @@ public class MainRouteService {
             DistrictRepository districtRepository,
             CategoryRepository categoryRepository,
             WellnessHubRepository wellnessHubRepository,
-            EmergencyServiceRepository emergencyServiceRepository) {
+            EmergencyServiceRepository emergencyServiceRepository,
+            MainRouteDetailRepository mainRouteDetailRepository,
+            SupabaseStorageService supabaseStorageService) {
         this.mainRouteRepository = mainRouteRepository;
         this.districtRepository = districtRepository;
         this.categoryRepository = categoryRepository;
         this.wellnessHubRepository = wellnessHubRepository;
         this.emergencyServiceRepository = emergencyServiceRepository;
+        this.mainRouteDetailRepository = mainRouteDetailRepository;
+        this.supabaseStorageService = supabaseStorageService;
         this.objectMapper = new ObjectMapper();
     }
 
@@ -78,17 +75,40 @@ public class MainRouteService {
         return mainRouteRepository.findAll();
     }
 
+    @Transactional(readOnly = true)
     public MainRoute getMainRouteById(Integer id) {
-        return mainRouteRepository.findById(id).orElse(null);
+        MainRoute route = mainRouteRepository.findByIdWithDetailsAndDistricts(id)
+                .orElseGet(() -> mainRouteRepository.findById(id).orElse(null));
+        if (route != null && route.getDetails() != null) {
+            List<MainRouteDetail> deduplicated = new ArrayList<>(route.getDetails().stream()
+                    .filter(d -> d != null && d.getOrderNumber() != null)
+                    .collect(Collectors.toMap(
+                            MainRouteDetail::getOrderNumber,
+                            d -> d,
+                            (existing, replacement) -> existing,
+                            TreeMap::new
+                    )).values());
+            route.setDetails(deduplicated);
+        }
+        return route;
     }
 
     // 🏛️ เมธอดสำหรับดึงข้อมูลสรุปไปแสดงที่หน้าตาราง ListMainRoute
-    // 🏛️ เมธอดสำหรับดึงข้อมูลสรุปไปแสดงที่หน้าตาราง ListMainRoute
     public List<Map<String, Object>> listMainRoute() {
 
-        List<MainRoute> routes = mainRouteRepository.findAll();
+        List<MainRoute> routes = mainRouteRepository.findAllWithDetailsAndDistricts();
+        routes.sort((a, b) -> {
+            LocalDateTime timeA = a.getUpdatedAt() != null ? a.getUpdatedAt() : a.getCreatedAt();
+            LocalDateTime timeB = b.getUpdatedAt() != null ? b.getUpdatedAt() : b.getCreatedAt();
+            if (timeA != null && timeB != null) {
+                return timeB.compareTo(timeA);
+            }
+            if (timeA == null && timeB != null) return 1;
+            if (timeA != null && timeB == null) return -1;
+            return Integer.compare(b.getRouteId() != null ? b.getRouteId() : 0, a.getRouteId() != null ? a.getRouteId() : 0);
+        });
+
         List<Map<String, Object>> resultList = new ArrayList<>();
-        List<Category> allCategories = categoryRepository.findAll();
 
         for (MainRoute route : routes) {
 
@@ -99,45 +119,31 @@ public class MainRouteService {
             map.put("routeDescription", route.getRouteDescription());
             map.put("routeImage", route.getRouteImage());
 
-            String districtsPassed = route.getDetails().stream()
-                    .sorted(Comparator.comparing(MainRouteDetail::getOrderNumber))
-                    .map(d -> "อ." + d.getDistrict().getDistrictName())
-                    .collect(Collectors.joining(" -> "));
+            String districtsPassed = route.getDetails() != null
+                    ? route.getDetails().stream()
+                            .filter(d -> d != null && d.getDistrict() != null && d.getOrderNumber() != null)
+                            .collect(Collectors.toMap(
+                                    MainRouteDetail::getOrderNumber,
+                                    d -> d,
+                                    (existing, replacement) -> existing,
+                                    TreeMap::new
+                            ))
+                            .values().stream()
+                            .map(d -> "อ." + d.getDistrict().getDistrictName())
+                            .collect(Collectors.joining(" -> "))
+                    : "";
 
             map.put("districtsPassed", districtsPassed.isEmpty() ? "ยังไม่ได้กำหนดอำเภอ" : districtsPassed);
 
-            // ==========================================
-            // 🌟 เพิ่มส่วนนี้เข้าไป เพื่อส่ง routePoints ไปให้ DTO เพื่อน
-            // ==========================================
-            map.put("routePoints", route.getDetails().stream()
-                    .filter(d -> d.getDistrict() != null) // กัน null ปลอดภัยไว้ก่อน
-                    .sorted(Comparator.comparing(MainRouteDetail::getOrderNumber))
-                    .map(d -> Map.of(
-                            "districtName", d.getDistrict().getDistrictName(),
-                            "latitude", d.getDistrict().getLatitude(),
-                            "longitude", d.getDistrict().getLongitude()))
-                    .collect(Collectors.toList()));
-            // ==========================================
+            String categoriesPassed = route.getCategories() != null && !route.getCategories().isEmpty()
+                    ? route.getCategories().stream()
+                            .map(Category::getCategoryName)
+                            .filter(Objects::nonNull)
+                            .filter(name -> !name.trim().isEmpty())
+                            .collect(Collectors.joining(", "))
+                    : "ยังไม่ได้กำหนดหมวดหมู่";
 
-            List<String> catIds = new ArrayList<>();
-            if (route.getCategoryId() != null && !route.getCategoryId().isEmpty()) {
-                try {
-                    catIds.addAll(
-                            objectMapper.readValue(
-                                    route.getCategoryId(),
-                                    new TypeReference<List<String>>() {
-                                    }));
-                } catch (Exception e) {
-                    catIds.add(route.getCategoryId());
-                }
-            }
-
-            String categoriesPassed = allCategories.stream()
-                    .filter(c -> catIds.contains(String.valueOf(c.getCategoryId())))
-                    .map(Category::getCategoryName)
-                    .collect(Collectors.joining(", "));
-
-            map.put("categoriesPassed", categoriesPassed.isEmpty() ? "ยังไม่ได้กำหนดหมวดหมู่" : categoriesPassed);
+            map.put("categoriesPassed", categoriesPassed);
             map.put("createdBy", route.getCreatedBy());
             map.put("createdAt", route.getCreatedAt());
             map.put("updatedAt", route.getUpdatedAt());
@@ -154,23 +160,13 @@ public class MainRouteService {
 
         final List<String> categoryIds = new ArrayList<>();
 
-        try {
-            if (route.getCategoryId() != null
-                    && !route.getCategoryId().trim().isEmpty()) {
-
-                List<String> parsed = objectMapper.readValue(
-                        route.getCategoryId(),
-                        new TypeReference<List<String>>() {
-                        });
-
-                if (parsed != null) {
-                    categoryIds.addAll(parsed);
-                }
-            }
-        } catch (Exception e) {
-            if (route.getCategoryId() != null) {
-                categoryIds.add(route.getCategoryId());
-            }
+        if (route.getCategories() != null) {
+            categoryIds.addAll(
+                    route.getCategories().stream()
+                            .map(Category::getCategoryId)
+                            .filter(Objects::nonNull)
+                            .toList()
+            );
         }
 
         // รวม EM01 และ EM02 เสมอ
@@ -191,36 +187,53 @@ public class MainRouteService {
                 .distinct()
                 .collect(Collectors.toList());
 
-        long wellnessHubCount = wellnessHubRepository.findAll()
+        if (districtIds.isEmpty() || distinctCategoryIds.isEmpty()) {
+            route.setPinCount(0);
+            return;
+        }
+
+        long wellnessHubCount = wellnessHubRepository.findByDistrict_DistrictIdInAndCategory_CategoryIdIn(
+                        districtIds, distinctCategoryIds)
                 .stream()
-                .filter(h -> h.getDistrict() != null
-                        && districtIds.contains(
-                                h.getDistrict().getDistrictId()))
-                .filter(h -> h.getCategory() != null
-                        && distinctCategoryIds.contains(
-                                String.valueOf(
-                                        h.getCategory().getCategoryId())))
-                .filter(h -> isValidCoordinate(
-                        h.getWellnessHubLatitude(),
-                        h.getWellnessHubLongitude()))
+                .filter(this::isValidHubForPinCount)
                 .count();
 
-        long emergencyServiceCount = emergencyServiceRepository.findAll()
+        long emergencyServiceCount = emergencyServiceRepository.findByDistrict_DistrictIdInAndCategory_CategoryIdIn(
+                        districtIds, distinctCategoryIds)
                 .stream()
-                .filter(e -> e.getDistrict() != null
-                        && districtIds.contains(
-                                e.getDistrict().getDistrictId()))
-                .filter(e -> e.getCategory() != null
-                        && distinctCategoryIds.contains(
-                                String.valueOf(
-                                        e.getCategory().getCategoryId())))
-                .filter(e -> isValidCoordinate(
-                        e.getWellnessHubLatitude(),
-                        e.getWellnessHubLongitude()))
+                .filter(this::isValidEmergencyForPinCount)
                 .count();
 
         route.setPinCount(
                 (int) (wellnessHubCount + emergencyServiceCount));
+    }
+
+    private boolean isValidGoogleMapsLink(String link) {
+        if (link == null) return false;
+        String trimmed = link.trim();
+        return !trimmed.isEmpty() && !trimmed.startsWith("#") && !"null".equalsIgnoreCase(trimmed);
+    }
+
+    private boolean isValidHubForPinCount(com.example.wellness.model.WellnessHub hub) {
+        if (hub == null) return false;
+        if (hub.getStatus() != null && !hub.getStatus().trim().isEmpty() && !"ACTIVE".equalsIgnoreCase(hub.getStatus().trim())) {
+            return false;
+        }
+        if (!isValidGoogleMapsLink(hub.getGoogleMapsLink())) {
+            return false;
+        }
+        return isValidCoordinate(hub.getWellnessHubLatitude(), hub.getWellnessHubLongitude());
+    }
+
+    private boolean isValidEmergencyForPinCount(com.example.wellness.model.EmergencyService emergency) {
+        if (emergency == null) return false;
+        if (emergency.getStatus() != null && !emergency.getStatus().trim().isEmpty() && !"ACTIVE".equalsIgnoreCase(emergency.getStatus().trim())) {
+            return false;
+        }
+        if (!isValidGoogleMapsLink(emergency.getGoogleMapsLink())) {
+            return false;
+        }
+        return isValidCoordinate(emergency.getWellnessHubLatitude(), emergency.getWellnessHubLongitude());
     }
 
     private boolean isValidCoordinate(
@@ -228,26 +241,51 @@ public class MainRouteService {
             Double longitude) {
         return latitude != null
                 && longitude != null
-                && latitude >= -90
-                && latitude <= 90
-                && longitude >= -180
-                && longitude <= 180;
+                && !latitude.isNaN()
+                && !longitude.isNaN()
+                && !(latitude == 0.0 && longitude == 0.0)
+                && latitude >= 17.0
+                && latitude <= 20.5
+                && longitude >= 98.0
+                && longitude <= 100.0;
     }
 
     // 🟢 เมธอดสร้างเส้นทางท่องเที่ยวใหม่
     @Transactional
     public MainRoute createMainRoute(Map<String, Object> payload) {
-        // ป้องกันการกดซ้ำหรือสร้างเส้นทางชื่อซ้ำ
-        String routeName = payload.get("routeName") != null ? payload.get("routeName").toString().trim() : "";
-        if (!routeName.isEmpty()) {
-            boolean isDuplicate = mainRouteRepository.findAll().stream()
-                    .anyMatch(r -> r.getRouteName() != null && r.getRouteName().trim().equalsIgnoreCase(routeName));
-            if (isDuplicate) {
-                throw new IllegalArgumentException("เส้นทางชื่อนี้มีอยู่ในระบบแล้ว กรุณาใช้ชื่ออื่น");
+        if (payload == null) {
+            throw new IllegalArgumentException("กรุณาระบุข้อมูลเส้นทาง");
+        }
+
+        // 1. routeName: required, 5–50 ตัว
+        Object nameObj = payload.get("routeName");
+        if (nameObj == null || nameObj.toString().trim().isEmpty()) {
+            throw new IllegalArgumentException("กรุณาระบุชื่อเส้นทาง");
+        }
+        String routeName = nameObj.toString().trim();
+        if (routeName.length() < 5 || routeName.length() > 50) {
+            throw new IllegalArgumentException("ชื่อเส้นทางต้องมีความยาว 5-50 ตัวอักษร");
+        }
+
+        // 2. routeDescription: optional, แต่ถ้ามีต้อง 10–255 ตัว
+        Object descObj = payload.get("routeDescription");
+        String routeDescription = "";
+        if (descObj != null && !descObj.toString().trim().isEmpty()) {
+            routeDescription = descObj.toString().trim();
+            if (routeDescription.length() < 10 || routeDescription.length() > 255) {
+                throw new IllegalArgumentException("รายละเอียดเส้นทางต้องมีความยาว 10-255 ตัวอักษร");
             }
         }
 
+        // 3. District: ต้องมีอย่างน้อย 2 อำเภอ
+        List<Map<String, Object>> detailsRaw = (List<Map<String, Object>>) payload.get("details");
+        if (detailsRaw == null || detailsRaw.size() < 2) {
+            throw new IllegalArgumentException("กรุณาเลือกอำเภออย่างน้อย 2 อำเภอ");
+        }
+
         MainRoute route = convertPayloadToEntity(payload);
+        route.setRouteName(routeName);
+        route.setRouteDescription(routeDescription);
 
         route.setCreatedAt(LocalDateTime.now());
         route.setUpdatedAt(LocalDateTime.now());
@@ -268,80 +306,132 @@ public class MainRouteService {
     // 🟡 เมธอดแก้ไขอัปเดตทับข้อมูลเดิม
     @Transactional
     public MainRoute editMainRoute(Integer id, Map<String, Object> payload) {
-        MainRoute oldRoute = mainRouteRepository.findById(id).orElse(null);
-
-        if (oldRoute != null) {
-            MainRoute incomingRoute = convertPayloadToEntity(payload);
-
-            oldRoute.setRouteName(incomingRoute.getRouteName());
-            oldRoute.setRouteDescription(incomingRoute.getRouteDescription());
-            oldRoute.setCategoryId(incomingRoute.getCategoryId());
-            oldRoute.setRouteImage(incomingRoute.getRouteImage());
-
-            oldRoute.getDetails().clear();
-
-            if (incomingRoute.getDetails() != null) {
-                for (MainRouteDetail detail : incomingRoute.getDetails()) {
-                    detail.setMainRoute(oldRoute);
-                    oldRoute.getDetails().add(detail);
-                }
-            }
-
-            oldRoute.setUpdatedAt(LocalDateTime.now());
-
-            calculatePinCount(oldRoute);
-
-            return mainRouteRepository.save(oldRoute);
+        if (payload == null) {
+            throw new IllegalArgumentException("กรุณาระบุข้อมูลเส้นทาง");
         }
 
-        return null;
+        MainRoute oldRoute = mainRouteRepository.findById(id).orElse(null);
+        if (oldRoute == null) {
+            return null;
+        }
+
+        // 1. routeName: required, 5–50 ตัว
+        Object nameObj = payload.get("routeName");
+        if (nameObj == null || nameObj.toString().trim().isEmpty()) {
+            throw new IllegalArgumentException("กรุณาระบุชื่อเส้นทาง");
+        }
+        String routeName = nameObj.toString().trim();
+        if (routeName.length() < 5 || routeName.length() > 50) {
+            throw new IllegalArgumentException("ชื่อเส้นทางต้องมีความยาว 5-50 ตัวอักษร");
+        }
+
+        // 2. routeDescription: optional แต่ถ้ามีต้อง 10–255 ตัว
+        Object descObj = payload.get("routeDescription");
+        String routeDescription = "";
+        if (descObj != null && !descObj.toString().trim().isEmpty()) {
+            routeDescription = descObj.toString().trim();
+            if (routeDescription.length() < 10 || routeDescription.length() > 255) {
+                throw new IllegalArgumentException("รายละเอียดเส้นทางต้องมีความยาว 10-255 ตัวอักษร");
+            }
+        }
+
+        // 3. District: ต้องมีอย่างน้อย 2 อำเภอ
+        List<Map<String, Object>> detailsRaw = (List<Map<String, Object>>) payload.get("details");
+        if (detailsRaw == null || detailsRaw.size() < 2) {
+            throw new IllegalArgumentException("กรุณาเลือกอำเภออย่างน้อย 2 อำเภอ");
+        }
+
+        MainRoute incomingRoute = convertPayloadToEntity(payload);
+
+        oldRoute.setRouteName(routeName);
+        oldRoute.setRouteDescription(routeDescription);
+        oldRoute.setCategories(incomingRoute.getCategories());
+        if (payload.containsKey("routeImage")) {
+            oldRoute.setRouteImage(incomingRoute.getRouteImage());
+        }
+
+        oldRoute.getDetails().clear();
+
+        if (incomingRoute.getDetails() != null) {
+            for (MainRouteDetail detail : incomingRoute.getDetails()) {
+                detail.setMainRoute(oldRoute);
+                oldRoute.getDetails().add(detail);
+            }
+        }
+
+        oldRoute.setUpdatedAt(LocalDateTime.now());
+
+        calculatePinCount(oldRoute);
+
+        return mainRouteRepository.save(oldRoute);
     }
 
     // 🛠️ 6. ปรับปรุงตรรกะแปลง Payload เป็น Entity ให้บังคับเซฟ EM01, EM02 เสมอ
     private MainRoute convertPayloadToEntity(Map<String, Object> payload) {
         MainRoute route = new MainRoute();
 
-        route.setRouteName(payload.get("routeName").toString());
+        route.setRouteName(payload.get("routeName") != null ? payload.get("routeName").toString().trim() : "");
         route.setRouteDescription(
                 payload.get("routeDescription") != null
-                        ? payload.get("routeDescription").toString()
+                        ? payload.get("routeDescription").toString().trim()
                         : "");
 
-        // Set route image if provided in payload
+        // Set route image if provided in payload (รองรับทั้ง Base64 และ Supabase Storage Public URL)
         if (payload.get("routeImage") != null) {
-            route.setRouteImage(payload.get("routeImage").toString());
+            String rawImage = payload.get("routeImage").toString().trim();
+            if (!rawImage.isEmpty()) {
+                if (rawImage.startsWith("data:")) {
+                    if (!rawImage.startsWith("data:image/png") && !rawImage.startsWith("data:image/jpeg") && !rawImage.startsWith("data:image/jpg")) {
+                        throw new IllegalArgumentException("ต้องเป็นไฟล์รูปภาพนามสกุล .png, .jpg และ .jpeg เท่านั้น");
+                    }
+                    if (rawImage.length() > 28_000_000) {
+                        throw new IllegalArgumentException("ขนาดไฟล์รูปภาพต้องไม่เกิน 20 MB");
+                    }
+                }
+                route.setRouteImage(supabaseStorageService.uploadBase64OrReturnUrl(rawImage, "routes"));
+            }
         }
 
-        try {
-            List<String> categoryIds = normalizeCategoryIds(payload.get("categoryIds"));
-            String jsonString = objectMapper.writeValueAsString(categoryIds);
-            route.setCategoryId(jsonString);
-        } catch (Exception exception) {
-            throw new IllegalArgumentException(
-                    "ไม่สามารถบันทึกหมวดหมู่ของเส้นทางได้",
-                    exception);
+        List<String> categoryIds = normalizeCategoryIds(payload.get("categoryIds"));
+        List<Category> foundCategories = categoryRepository.findAllById(categoryIds);
+        Set<String> foundIds = foundCategories.stream()
+                .map(c -> c.getCategoryId().toUpperCase())
+                .collect(Collectors.toSet());
+
+        for (String catId : categoryIds) {
+            if (!foundIds.contains(catId.trim().toUpperCase())) {
+                throw new IllegalArgumentException("ไม่พบหมวดหมู่รหัส " + catId);
+            }
         }
+        route.setCategories(new HashSet<>(foundCategories));
 
         List<MainRouteDetail> detailList = new ArrayList<>();
         List<Map<String, Object>> detailsRaw = (List<Map<String, Object>>) payload.get("details");
 
         if (detailsRaw != null) {
+            Set<Integer> orderNumbers = new HashSet<>();
+            Set<Integer> districtIds = new HashSet<>();
             for (Map<String, Object> raw : detailsRaw) {
+                if (raw.get("orderNumber") == null || raw.get("districtId") == null) {
+                    throw new IllegalArgumentException("ข้อมูลลำดับอำเภอไม่ถูกต้อง");
+                }
                 MainRouteDetail detail = new MainRouteDetail();
 
-                detail.setOrderNumber(
-                        Integer.parseInt(
-                                raw.get("orderNumber").toString()));
-
-                District dist = districtRepository.findById(
-                        Integer.parseInt(
-                                raw.get("districtId").toString()))
-                        .orElse(null);
-
-                if (dist != null) {
-                    detail.setDistrict(dist);
-                    detailList.add(detail);
+                int orderNumber = Integer.parseInt(raw.get("orderNumber").toString());
+                if (!orderNumbers.add(orderNumber)) {
+                    throw new IllegalArgumentException("ลำดับอำเภอต้องไม่ซ้ำกัน");
                 }
+                detail.setOrderNumber(orderNumber);
+
+                Integer districtId = Integer.parseInt(raw.get("districtId").toString());
+                if (!districtIds.add(districtId)) {
+                    throw new IllegalArgumentException("ไม่สามารถเลือกอำเภอซ้ำกันในเส้นทางได้");
+                }
+                District dist = districtRepository.findById(districtId)
+                        .orElseThrow(() -> new IllegalArgumentException("ไม่พบอำเภอรหัส " + districtId));
+
+                detail.setDistrict(dist);
+                detailList.add(detail);
             }
         }
 
@@ -359,5 +449,64 @@ public class MainRouteService {
         }
 
         return false;
+    }
+
+    /*
+     * ================= MOBILE ====================
+     * 
+     */
+
+    public List<MainRouteDTO> listMainRouteUser() {
+        return mainRouteRepository.findAll()
+                .stream()
+                .map(this::convertToDTO)
+                .collect(Collectors.toList());
+    }
+
+    public MainRouteDTO getRouteById(Integer routeId) {
+        MainRoute route = mainRouteRepository.findById(routeId)
+                .orElseThrow(() -> new NoSuchElementException("ไม่พบเส้นทาง"));
+        return convertToDTO(route);
+    }
+
+    private MainRouteDTO convertToDTO(MainRoute route) {
+        MainRouteDTO dto = new MainRouteDTO();
+        dto.setRouteId(route.getRouteId());
+        dto.setRouteName(route.getRouteName());
+        dto.setRouteDescription(route.getRouteDescription());
+        dto.setRouteImage(route.getRouteImage());
+        dto.setPinCount(route.getPinCount());
+
+        if (route.getCategories() != null) {
+            List<String> categoryIds = route.getCategories().stream()
+                    .map(Category::getCategoryId)
+                    .filter(Objects::nonNull)
+                    .toList();
+            dto.setCategoryId(categoryIds);
+        } else {
+            dto.setCategoryId(List.of());
+        }
+
+        // route points เหมือนเดิม
+
+        List<MainRouteDetail> details = mainRouteDetailRepository
+                .findByMainRouteRouteIdOrderByOrderNumberAsc(route.getRouteId());
+
+        List<MainRouteDTO.RoutePointDTO> points = details.stream()
+                .map(detail -> {
+                    MainRouteDTO.RoutePointDTO point = new MainRouteDTO.RoutePointDTO();
+                    point.setOrderNumber(detail.getOrderNumber());
+                    if (detail.getDistrict() != null) {
+                        point.setDistrictId(detail.getDistrict().getDistrictId());
+                        point.setDistrictName(detail.getDistrict().getDistrictName());
+                        point.setLatitude(detail.getDistrict().getLatitude());
+                        point.setLongitude(detail.getDistrict().getLongitude());
+                    }
+                    return point;
+                })
+                .collect(Collectors.toList());
+
+        dto.setRoutePoints(points);
+        return dto;
     }
 }

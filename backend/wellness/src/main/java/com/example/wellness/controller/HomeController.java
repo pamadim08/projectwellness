@@ -1,5 +1,6 @@
 package com.example.wellness.controller;
 
+import com.example.wellness.dto.OfficialArticleSummaryDTO;
 import com.example.wellness.model.MainRoute;
 import com.example.wellness.model.OfficialArticle;
 import com.example.wellness.service.HomeService;
@@ -17,7 +18,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/home")
-@CrossOrigin(origins = "http://localhost:3000")
+@CrossOrigin(origins = "http://localhost:3000", allowCredentials = "true")
 public class HomeController {
 
     private final HomeService homeService;
@@ -88,8 +89,8 @@ public class HomeController {
      * GET /api/home/latest-articles
      */
     @GetMapping("/latest-articles")
-    public ResponseEntity<List<OfficialArticle>> getLatestArticles() {
-        List<OfficialArticle> latestArticles = homeService.getLatestArticles();
+    public ResponseEntity<List<OfficialArticleSummaryDTO>> getLatestArticles() {
+        List<OfficialArticleSummaryDTO> latestArticles = homeService.getLatestArticles();
         return ResponseEntity.ok(latestArticles);
     }
 
@@ -101,8 +102,8 @@ public class HomeController {
      * GET /api/home/routes
      */
     @GetMapping("/routes")
-    public ResponseEntity<List<MainRoute>> getAllRoutes() {
-        List<MainRoute> routes = homeService.getAllRoutes();
+    public ResponseEntity<List<Map<String, Object>>> getAllRoutes() {
+        List<Map<String, Object>> routes = homeService.getAllRoutes();
         return ResponseEntity.ok(routes);
     }
 
@@ -114,8 +115,8 @@ public class HomeController {
      * GET /api/home/articles
      */
     @GetMapping("/articles")
-    public ResponseEntity<List<OfficialArticle>> getAllArticles() {
-        List<OfficialArticle> articles = homeService.getAllArticles();
+    public ResponseEntity<List<OfficialArticleSummaryDTO>> getAllArticles() {
+        List<OfficialArticleSummaryDTO> articles = homeService.getAllArticles();
         return ResponseEntity.ok(articles);
     }
 
@@ -161,8 +162,8 @@ public class HomeController {
      */
     @GetMapping("/wellness-hubs/{licenseId}")
     public ResponseEntity<?> getWellnessHubDetail(
-            @PathVariable Integer licenseId) {
-        if (licenseId == null || licenseId <= 0) {
+            @PathVariable String licenseId) {
+        if (licenseId == null || licenseId.trim().isEmpty()) {
             return ResponseEntity
                     .badRequest()
                     .body(

@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Index;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
@@ -14,8 +15,21 @@ import lombok.Data;
 
 import java.time.LocalDateTime;
 
+/**
+ * ตารางเก็บข้อมูลคำขอยื่นขอสร้างบัญชีสถานประกอบการ (account_requests)
+ * 
+ * คำอธิบายการใส่ Database Index (@Index):
+ * เปรียบ Index เหมือน "สารบัญ / ดัชนีท้ายเล่ม" ช่วยให้ฐานข้อมูลกระโดดไปหาแถวที่ต้องการได้ทันที โดยไม่ต้องกวาดอ่านข้อมูลทีละแถวทั้งตาราง (Full Table Scan)
+ * 1. idx_account_requests_status: เพิ่มความเร็วเวลาแอดมินกรองดูสถานะคำขอ (เช่น ดูเฉพาะที่ PENDING, APPROVED, REJECTED)
+ * 2. idx_account_requests_username: เพิ่มความเร็วเวลาตรวจเช็คว่า Username นี้มีคนใช้งานหรือกำลังยื่นคำขออยู่หรือไม่
+ * 3. idx_account_requests_license_status: คอมโพสิตอินเด็กซ์ (Composite Index) เพิ่มความเร็วเวลาตรวจว่าเลขใบอนุญาตนี้มีคำขอสถานะ PENDING อยู่หรือไม่
+ */
 @Entity
-@Table(name = "account_requests")
+@Table(name = "account_requests", indexes = {
+    @Index(name = "idx_account_requests_status", columnList = "request_status"),
+    @Index(name = "idx_account_requests_username", columnList = "username"),
+    @Index(name = "idx_account_requests_license_status", columnList = "license_id, request_status")
+})
 @Data
 public class AccountRequest {
 
@@ -46,8 +60,8 @@ public class AccountRequest {
     // ============================
     // ข้อมูลสถานประกอบการ
     // ============================
-    @Column(name = "license_id")
-    private Integer licenseId;
+    @Column(name = "license_id", length = 100)
+    private String licenseId;
     @Column(name = "wellness_hub_name", nullable = false, length = 255)
     private String wellnessHubName;
 
@@ -60,9 +74,9 @@ public class AccountRequest {
     @Column(name = "wellness_hub_description", columnDefinition = "TEXT")
     private String wellnessHubDescription;
 
-    @Column(name = "wellness_hub_img", columnDefinition = "TEXT")
+    @Column(name = "wellness_hub_img", columnDefinition = "LONGTEXT")
     private String wellnessHubImg;
-    @Column(name = "wellness_hub_gallery", columnDefinition = "TEXT")
+    @Column(name = "wellness_hub_gallery", columnDefinition = "LONGTEXT")
     private String wellnessHubGallery;
 
     @Column(name = "wellness_hub_latitude")
@@ -80,9 +94,7 @@ public class AccountRequest {
     // ============================
     // เอกสารประกอบ
     // ============================
-    @Column(name = "verification_document_name", columnDefinition = "TEXT")
-    private String verificationDocumentName;
-    @Column(name = "verification_documents", columnDefinition = "TEXT")
+    @Column(name = "verification_documents", columnDefinition = "LONGTEXT")
     private String verificationDocuments;
 
     // ============================

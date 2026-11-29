@@ -1,27 +1,28 @@
 package com.example.wellness.controller;
 
+import com.example.wellness.dto.PagedResult;
+import com.example.wellness.dto.ResponseObject;
+import com.example.wellness.dto.WellnessHubDTO;
+import com.example.wellness.dto.WellnessHubSummaryDTO;
 import com.example.wellness.model.WellnessHub;
 import com.example.wellness.service.WellnessHubService;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
-import org.springframework.web.bind.annotation.CrossOrigin;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/wellness-hubs")
-@CrossOrigin(origins = "http://localhost:3000")
+@CrossOrigin(origins = "http://localhost:3000", allowCredentials = "true")
 public class WellnessHubController {
 
     private final WellnessHubService wellnessHubService;
@@ -41,8 +42,8 @@ public class WellnessHubController {
      * - emergency_services
      */
     @GetMapping
-    public ResponseEntity<List<WellnessHub>> listWellnessHub() {
-        List<WellnessHub> results = wellnessHubService.listWellnessHub();
+    public ResponseEntity<List<WellnessHubSummaryDTO>> listWellnessHub() {
+        List<WellnessHubSummaryDTO> results = wellnessHubService.listWellnessHub();
 
         return ResponseEntity.ok(results);
     }
@@ -55,9 +56,9 @@ public class WellnessHubController {
      * รองรับทั้ง Wellness Hub และ Emergency Service
      */
     @PostMapping("/search")
-    public ResponseEntity<List<WellnessHub>> listWellnessHub(
+    public ResponseEntity<List<WellnessHubSummaryDTO>> listWellnessHub(
             @RequestBody(required = false) Map<String, Object> payload) {
-        List<WellnessHub> results = wellnessHubService
+        List<WellnessHubSummaryDTO> results = wellnessHubService
                 .listWellnessHub(payload);
 
         return ResponseEntity.ok(results);
@@ -71,8 +72,8 @@ public class WellnessHubController {
      * Service จะตรวจทั้งสองตาราง
      */
     @GetMapping("/{id}")
-    public ResponseEntity<WellnessHub> viewWellnessHubDetail(
-            @PathVariable Integer id) {
+    public ResponseEntity<?> viewWellnessHubDetail(
+            @PathVariable String id) {
         WellnessHub result = wellnessHubService.viewWellnessHubDetail(id);
 
         if (result == null) {
@@ -81,7 +82,7 @@ public class WellnessHubController {
                     .build();
         }
 
-        return ResponseEntity.ok(result);
+        return ResponseEntity.ok(toResponseMap(result));
     }
 
     /*
@@ -91,12 +92,11 @@ public class WellnessHubController {
      */
     @GetMapping("/next-license-id")
     public ResponseEntity<?> getNextLicenseId() {
-        Integer nextId = wellnessHubService.generateNextLicenseId();
+        String nextId = wellnessHubService.generateNextLicenseId();
         String username = "WH_" + nextId;
         return ResponseEntity.ok(Map.of(
                 "licenseId", nextId,
-                "username", username
-        ));
+                "username", username));
     }
 
     /*
@@ -119,15 +119,22 @@ public class WellnessHubController {
 
             return ResponseEntity
                     .status(HttpStatus.CREATED)
-                    .body(createdHub);
+                    .body(toResponseMap(createdHub));
 
-        } catch (RuntimeException exception) {
+        } catch (IllegalArgumentException exception) {
             return ResponseEntity
                     .badRequest()
                     .body(
                             Map.of(
                                     "message",
                                     exception.getMessage()));
+        } catch (Exception exception) {
+            return ResponseEntity
+                    .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(
+                            Map.of(
+                                    "message",
+                                    "ไม่สามารถบันทึกข้อมูลสถานประกอบการได้ กรุณาลองใหม่อีกครั้ง"));
         }
     }
 
@@ -144,29 +151,130 @@ public class WellnessHubController {
      */
     @PutMapping("/{id}")
     public ResponseEntity<?> editWellnessHub(
-            @PathVariable Integer id,
-            @RequestBody WellnessHub hub) {
+            @PathVariable String id,
+            @RequestBody WellnessHub hub,
+            HttpServletRequest httpRequest) {
         try {
+            HttpSession session = httpRequest.getSession(false);
+            String adminUsername = session != null ? (String) session.getAttribute("adminUsername") : null;
+            String providerLicenseId = session != null ? (String) session.getAttribute("providerLicenseId") : null;
+
+            if (adminUsername == null && providerLicenseId == null) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(Map.of("message", "กรุณาเข้าสู่ระบบ"));
+            }
+
+            boolean isProvider = (adminUsername == null && providerLicenseId != null);
+            if (isProvider && !providerLicenseId.equals(id)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(Map.of("message", "ท่านไม่มีสิทธิ์จัดการข้อมูลสถานประกอบการนี้"));
+            }
+
             WellnessHub updatedHub = wellnessHubService
                     .editWellnessHub(
                             id,
-                            hub);
+                            hub,
+                            isProvider);
 
             if (updatedHub == null) {
                 return ResponseEntity
-                        .notFound()
-                        .build();
+                        .status(HttpStatus.NOT_FOUND)
+                        .body(
+                                Map.of(
+                                        "message",
+                                        "ไม่พบข้อมูลสถานประกอบการ"));
             }
 
-            return ResponseEntity.ok(updatedHub);
+            return ResponseEntity.ok(toResponseMap(updatedHub));
 
-        } catch (RuntimeException exception) {
+        } catch (IllegalArgumentException exception) {
             return ResponseEntity
                     .badRequest()
                     .body(
                             Map.of(
                                     "message",
-                                    exception.getMessage()));
+                                    exception.getMessage() != null && !exception.getMessage().trim().isEmpty()
+                                            ? exception.getMessage()
+                                            : "กรุณากรอกข้อมูลให้ถูกต้อง"));
+        } catch (Exception exception) {
+            return ResponseEntity
+                    .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(
+                            Map.of(
+                                    "message",
+                                    exception.getMessage() != null && !exception.getMessage().trim().isEmpty()
+                                            ? exception.getMessage()
+                                            : "ไม่สามารถแก้ไขข้อมูลสถานประกอบการได้ กรุณาลองใหม่อีกครั้ง"));
+        }
+    }
+
+    private Map<String, Object> toResponseMap(WellnessHub hub) {
+        if (hub == null)
+            return null;
+        Map<String, Object> map = new java.util.LinkedHashMap<>();
+        map.put("licenseId", hub.getLicenseId());
+        String username = hub.getUsername();
+        if (username == null || username.trim().isEmpty()) {
+            boolean isEmer = hub.getCategory() != null && hub.getCategory().getCategoryId() != null
+                    && ("EM01".equalsIgnoreCase(hub.getCategory().getCategoryId().trim())
+                            || "EM02".equalsIgnoreCase(hub.getCategory().getCategoryId().trim()));
+            username = (isEmer ? "ES_" : "WH_") + hub.getLicenseId();
+        }
+        map.put("username", username);
+        map.put("password", hub.getPassword());
+        map.put("wellnessHubName", hub.getWellnessHubName());
+        map.put("address", hub.getAddress());
+        map.put("contactInformation", hub.getContactInformation());
+        map.put("googleMapsLink", hub.getGoogleMapsLink());
+        map.put("telInformation", hub.getTelInformation());
+        map.put("wellnessHubDescription", hub.getWellnessHubDescription());
+        map.put("wellnessHubImg", hub.getWellnessHubImg());
+        map.put("wellnessHubGallery", hub.getWellnessHubGallery());
+        map.put("wellnessHubLatitude", hub.getWellnessHubLatitude());
+        map.put("wellnessHubLongitude", hub.getWellnessHubLongitude());
+        map.put("status", hub.getStatus());
+        map.put("certificateType", hub.getCertificateType());
+        map.put("category", hub.getCategory());
+        map.put("district", hub.getDistrict());
+        map.put("operatingHours", hub.getOperatingHours());
+        map.put("createdAt", hub.getCreatedAt());
+        map.put("updatedAt", hub.getUpdatedAt());
+        return map;
+    }
+
+    /*
+     * =====================================================
+     * ปรับปรุงสถานะสถานประกอบการ (ระงับ / เปิดใช้งาน)
+     * =====================================================
+     */
+    @PutMapping("/{id}/status")
+    public ResponseEntity<?> updateStatus(
+            @PathVariable String id,
+            @RequestBody Map<String, String> body) {
+        try {
+            String status = body != null ? body.get("status") : null;
+            if (status == null || status.trim().isEmpty()) {
+                return ResponseEntity
+                        .badRequest()
+                        .body(Map.of("message", "กรุณาระบุสถานะ"));
+            }
+
+            boolean updated = wellnessHubService.updateStatus(id, status);
+
+            if (!updated) {
+                return ResponseEntity
+                        .status(HttpStatus.NOT_FOUND)
+                        .body(Map.of("message", "ไม่พบสถานประกอบการ หรือสถานะไม่ถูกต้อง"));
+            }
+
+            return ResponseEntity.ok(Map.of(
+                    "message", "อัปเดตสถานะสถานประกอบการสำเร็จ",
+                    "status", status.trim().toUpperCase()));
+
+        } catch (RuntimeException exception) {
+            return ResponseEntity
+                    .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("message", exception.getMessage()));
         }
     }
 
@@ -179,7 +287,7 @@ public class WellnessHubController {
      */
     @DeleteMapping("/{id}")
     public ResponseEntity<?> delete(
-            @PathVariable Integer id) {
+            @PathVariable String id) {
         try {
             boolean deleted = wellnessHubService
                     .deleteWellnessHub(id);
@@ -211,18 +319,107 @@ public class WellnessHubController {
      * หลัง Migration สำเร็จ ควรปิด Endpoint นี้
      */
     // @PostMapping("/migrate-old-links")
-    // public ResponseEntity<Map<String, Object>>
-    // runMigration() {
-    //
+    // public ResponseEntity<Map<String, Object>> runMigration() {
+
     // wellnessHubService
     // .migrateOldGoogleMapsLinks();
-    //
+
     // return ResponseEntity.ok(
     // Map.of(
     // "status", "completed",
     // "message",
-    // "ตรวจสอบและอัปเดตพิกัดเรียบร้อยแล้ว"
-    // )
-    // );
+    // "ตรวจสอบและอัปเดตพิกัดเรียบร้อยแล้ว"));
     // }
+
+    /*
+     * 
+     * =========== MOBILE ===================================
+     * 
+     */
+
+    @GetMapping("/user")
+    public ResponseEntity<ResponseObject> getAllWellnessHubs() {
+        try {
+            List<WellnessHubDTO> dtos = wellnessHubService.getWellnessHubs();
+            return new ResponseEntity<>(new ResponseObject(true, "ดึงข้อมูลสถานประกอบการทั้งหมดสำเร็จ", dtos),
+                    HttpStatus.OK);
+        } catch (Exception e) {
+            return new ResponseEntity<>(new ResponseObject(false, "เกิดข้อผิดพลาดในการดึงข้อมูล", null),
+                    HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // 2. ดึงข้อมูลรายร้านตาม ID
+    @GetMapping("/user/{id}")
+    public ResponseEntity<ResponseObject> getWellnessHubDetail(@PathVariable String id) {
+        try {
+            WellnessHubDTO dto = wellnessHubService.getWellnessHubDetail(id);
+            return new ResponseEntity<>(new ResponseObject(true, "ดึงข้อมูลสถานประกอบการรหัส " + id + " สำเร็จ", dto),
+                    HttpStatus.OK);
+        } catch (Exception e) {
+            if (e instanceof NoSuchElementException) {
+                return new ResponseEntity<>(new ResponseObject(false, "ไม่พบข้อมูลสถานประกอบการที่ระบุ", null),
+                        HttpStatus.NOT_FOUND);
+            }
+            return new ResponseEntity<>(new ResponseObject(false, "เกิดข้อผิดพลาดจากเซิร์ฟเวอร์", null),
+                    HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+    // ✅ เปลี่ยนเป็น DTO เหมือน endpoint อื่น
+    // แทนที่ /search เดิม หรือเพิ่ม endpoint ใหม่
+    @GetMapping("/search")
+    public ResponseEntity<ResponseObject> searchHubs(
+            @RequestParam(required = false, defaultValue = "") String keyword,
+            @RequestParam(required = false) String categoryId,
+            @RequestParam(required = false) Integer districtId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "5") int size) {
+        try {
+            PagedResult result = wellnessHubService
+                    .searchWellnessHub(keyword, categoryId, districtId, page, size);
+            return new ResponseEntity<>(
+                    new ResponseObject(true, "ค้นหาสำเร็จ", result),
+                    HttpStatus.OK);
+        } catch (Exception e) {
+            return new ResponseEntity<>(
+                    new ResponseObject(false, "เกิดข้อผิดพลาดในการค้นหา", null),
+                    HttpStatus.INTERNAL_SERVER_ERROR);
+        }
+    }
+
+
+
+    @GetMapping("/route")
+    public ResponseEntity<PagedResult> getHubsForRoute(
+            @RequestParam Integer originId,
+            @RequestParam Integer destId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size) {
+
+        PagedResult result = wellnessHubService.getHubsAlongRoute(originId, destId, page, size);
+        return ResponseEntity.ok(result);
+    }
+
+    @GetMapping("/by-districts")
+    public ResponseEntity<?> getHubsByDistricts(
+            @RequestParam String districtId,
+            @RequestParam(required = false) String categoryId) {
+        try {
+            List<Integer> ids = Arrays.stream(districtId.split(","))
+                    .map(Integer::parseInt)
+                    .collect(Collectors.toList());
+
+            List<String> catIds = (categoryId != null && !categoryId.isEmpty())
+                    ? Arrays.asList(categoryId.split(","))
+                    : null;
+
+            List<WellnessHubDTO> result = wellnessHubService
+                    .getHubsByDistricts(ids, catIds);
+            return ResponseEntity.ok(result);
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError()
+                    .body("เกิดข้อผิดพลาด: " + e.getMessage());
+        }
+    }
 }

@@ -17,8 +17,8 @@ import { Link } from "react-router-dom";
 import LoadingState from "../../Components/LoadingState/LoadingState";
 import "./RouteList.css";
 
-// API URL สำหรับดึงข้อมูลเส้นทางแนะนำ
-const API_URL = "http://localhost:8080/api/home/recommended-routes";
+// API URL สำหรับดึงข้อมูลเส้นทางทั้งหมดสำหรับผู้ใช้
+const API_URL = "http://localhost:8080/api/home/routes";
 const ITEMS_PER_PAGE = 9;
 
 const CATEGORY_OPTIONS = [
@@ -125,6 +125,14 @@ export default function RouteList() {
   useEffect(() => {
     loadRoutes();
   }, [loadRoutes]);
+
+  useEffect(() => {
+    window.scrollTo({
+      top: 0,
+      left: 0,
+      behavior: "instant",
+    });
+  }, [loading]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -242,9 +250,8 @@ export default function RouteList() {
 
             <button
               type="button"
-              className={`route-list-filter-toggle ${
-                showFilters ? "route-list-filter-toggle--active" : ""
-              }`}
+              className={`route-list-filter-toggle ${showFilters ? "route-list-filter-toggle--active" : ""
+                }`}
               onClick={() => setShowFilters((previousValue) => !previousValue)}
             >
               <Filter />
@@ -357,10 +364,15 @@ export default function RouteList() {
               </div>
             </section>
 
-            {filteredRoutes.length === 0 ? (
+            {routes.length === 0 ? (
               <section className="route-list-state">
                 <Search />
-                <h2>ไม่พบเส้นทาง</h2>
+                <h2>ไม่พบข้อมูลเส้นทางท่องเที่ยวเชิงสุขภาพหลัก</h2>
+              </section>
+            ) : filteredRoutes.length === 0 ? (
+              <section className="route-list-state">
+                <Search />
+                <h2>ไม่พบข้อมูลเส้นทางท่องเที่ยวเชิงสุขภาพหลัก</h2>
                 <p>ไม่พบข้อมูลที่ตรงกับคำค้นหาหรือตัวกรองที่เลือก</p>
                 {hasActiveFilters && (
                   <button type="button" onClick={clearFilters}>
@@ -390,10 +402,6 @@ export default function RouteList() {
                             <Route />
                           </div>
                         )}
-
-                        <div className="route-list-card__image-overlay">
-                          <span>WELLNESS ROUTE</span>
-                        </div>
                       </div>
 
                       {/* CONTENT */}

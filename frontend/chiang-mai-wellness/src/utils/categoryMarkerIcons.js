@@ -257,11 +257,9 @@ export function removeOuterBackgroundAndCrop(imageSrc) {
   });
 }
 
-// Pre-process all marker images on module load
+// Pre-register all marker images (already cleaned and transparent)
 Object.values(CATEGORY_MARKER_SOURCES).forEach((src) => {
-  removeOuterBackgroundAndCrop(src).then((cleanedUrl) => {
-    cleanedMarkerUrlCache.set(src, cleanedUrl);
-  });
+  cleanedMarkerUrlCache.set(src, src);
 });
 
 /**
@@ -274,6 +272,7 @@ export function normalizeCategoryCode(categoryInput) {
       ? categoryInput.categoryKey ||
         categoryInput.categoryId ||
         categoryInput.categoryName ||
+        categoryInput.category ||
         categoryInput.id ||
         categoryInput.category?.categoryId ||
         categoryInput.category?.categoryName ||
@@ -349,8 +348,7 @@ export function normalizeCategoryCode(categoryInput) {
  */
 export function getCategoryMarkerIcon(categoryInput, size = UNIFIED_MARKER_SIZE) {
   const code = normalizeCategoryCode(categoryInput);
-  const rawSrc = CATEGORY_MARKER_SOURCES[code] || markerC01;
-  const cleanedUrl = cleanedMarkerUrlCache.get(rawSrc) || rawSrc;
+  const iconSrc = CATEGORY_MARKER_SOURCES[code] || markerC01;
 
   const iconW = size[0] || 32;
   const iconH = size[1] || 44;
@@ -358,13 +356,13 @@ export function getCategoryMarkerIcon(categoryInput, size = UNIFIED_MARKER_SIZE)
   const anchorY = iconH; // 44
   const popupY = -42; // [0, -42]
 
-  const cacheKey = `${code}_${iconW}x${iconH}_${cleanedUrl === rawSrc ? "raw" : "clean"}`;
+  const cacheKey = `${code}_${iconW}x${iconH}`;
   if (leafletIconCache.has(cacheKey)) {
     return leafletIconCache.get(cacheKey);
   }
 
   const iconInstance = L.icon({
-    iconUrl: cleanedUrl,
+    iconUrl: iconSrc,
     iconSize: [iconW, iconH],
     iconAnchor: [anchorX, anchorY],
     popupAnchor: [0, popupY],
@@ -372,21 +370,5 @@ export function getCategoryMarkerIcon(categoryInput, size = UNIFIED_MARKER_SIZE)
   });
 
   leafletIconCache.set(cacheKey, iconInstance);
-
-  // If not yet cleaned, process in background and update cache
-  if (!cleanedMarkerUrlCache.has(rawSrc)) {
-    removeOuterBackgroundAndCrop(rawSrc).then((cleaned) => {
-      const cleanKey = `${code}_${iconW}x${iconH}_clean`;
-      const cleanIcon = L.icon({
-        iconUrl: cleaned,
-        iconSize: [iconW, iconH],
-        iconAnchor: [anchorX, anchorY],
-        popupAnchor: [0, popupY],
-        className: "wellness-category-marker-pin",
-      });
-      leafletIconCache.set(cleanKey, cleanIcon);
-    });
-  }
-
   return iconInstance;
 }

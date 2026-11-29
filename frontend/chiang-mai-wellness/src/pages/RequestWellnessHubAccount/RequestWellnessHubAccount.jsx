@@ -1,21 +1,30 @@
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import {
-  ArrowLeft,
+  AlertTriangle,
+  ArrowRight,
   Building2,
+  Calendar,
+  Check,
   CheckCircle2,
   CircleAlert,
   Clock3,
+  Eye,
+  EyeOff,
   FileCheck2,
   FileText,
+  Home,
   ImagePlus,
   LoaderCircle,
   LockKeyhole,
   Mail,
   MapPin,
   Phone,
+  Plus,
+  Search,
   Send,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
   UserRound,
@@ -23,14 +32,46 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import "./RequestWellnessHubAccount.css";
+import { isGoogleMapsUrl } from "../../utils/googleMaps";
 
 const API_BASE_URL = "http://localhost:8080/api";
-const MAX_COVER_SIZE = 5 * 1024 * 1024;
-const MAX_GALLERY_SIZE = 5 * 1024 * 1024;
+const MAX_COVER_SIZE = 20 * 1024 * 1024;
+const MAX_GALLERY_SIZE = 20 * 1024 * 1024;
+const MAX_GALLERY_IMAGES = 5;
 const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
-const MAX_GALLERY_IMAGES = 4;
-const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const ACCEPTED_DOCUMENT_TYPES = ["application/pdf", "image/jpeg", "image/png"];
+const ACCEPTED_IMAGE_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/jpg",
+];
+const ACCEPTED_DOCUMENT_TYPES = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/jpg",
+];
+
+const isAcceptedImage = (file) =>
+  Boolean(
+    (file && file.type && ACCEPTED_IMAGE_TYPES.includes(file.type)) ||
+    (file && file.name && /\.(png|jpe?g)$/i.test(file.name))
+  );
+
+const isAcceptedDocument = (file) =>
+  Boolean(
+    (file && file.type === "application/pdf") ||
+    (file && file.name && /\.pdf$/i.test(file.name)) ||
+    isAcceptedImage(file)
+  );
+
+const DOCUMENT_TYPE_OPTIONS = [
+  "ใบอนุญาตประกอบกิจการ / ใบอนุญาตสปาเพื่อสุขภาพ",
+  "สำเนาบัตรประชาชนผู้มีอำนาจลงนาม",
+  "หนังสือรับรองนิติบุคคล / ทะเบียนพาณิชย์",
+  "หนังสือมอบอำนาจ (ถ้ามี)",
+  "เอกสารรับรองมาตรฐานสถานประกอบการ",
+  "เอกสารอื่นๆ (ระบุเอง)",
+];
 
 const DAYS = [
   { key: "monday", label: "วันจันทร์" },
@@ -66,7 +107,7 @@ function getErrorMessage(error) {
   return (
     error.response?.data?.message ||
     error.response?.data ||
-    "ไม่สามารถส่งคำขอได้ กรุณาลองใหมู่อีกครั้ง"
+    "เกิดข้อผิดพลาดในการส่งข้อมูล กรุณาลองใหม่อีกครั้ง"
   );
 }
 
@@ -75,22 +116,40 @@ export default function RequestWellnessHubAccount() {
 
   const coverInputRef = useRef(null);
   const galleryInputRef = useRef(null);
-  const documentInputRef = useRef(null);
 
-  const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formErrors, setFormErrors] = useState({});
-  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [statusModal, setStatusModal] = useState({
+    isOpen: false,
+    type: "success",
+    title: "",
+    message: "",
+    hubName: "",
+    email: "",
+  });
 
   const [coverFile, setCoverFile] = useState(null);
   const [coverPreview, setCoverPreview] = useState("");
   const [galleryImages, setGalleryImages] = useState([]);
-  const [verificationDocument, setVerificationDocument] = useState(null);
+  const [documentRows, setDocumentRows] = useState([
+    {
+      id: 1,
+      type: DOCUMENT_TYPE_OPTIONS[0],
+      customType: "",
+      file: null,
+      name: "",
+      error: "",
+    },
+  ]);
 
   const [is24Hours, setIs24Hours] = useState(false);
   const [operatingHours, setOperatingHours] = useState(
     createDefaultOperatingHours(),
   );
+  const [scheduleMode, setScheduleMode] = useState("same"); // 'same' | 'custom' | '24hours'
+  const [sameOpenTime, setSameOpenTime] = useState("09:00");
+  const [sameCloseTime, setSameCloseTime] = useState("18:00");
 
   const [formData, setFormData] = useState({
     // ผู้สมัคร
@@ -128,8 +187,19 @@ export default function RequestWellnessHubAccount() {
           axios.get(`${API_BASE_URL}/categories`),
           axios.get(`${API_BASE_URL}/districts`),
         ]);
-        setCategories(categoriesRes.data || []);
+        const catList = categoriesRes.data || [];
+        setCategories(catList);
         setDistricts(districtsRes.data || []);
+
+        const defaultCat = catList.find((c) =>
+          (c.categoryName || c.name || "").includes("นวดและสปา")
+        );
+        if (defaultCat) {
+          setFormData((prev) => ({
+            ...prev,
+            categoryId: prev.categoryId || defaultCat.categoryId || defaultCat.id || "",
+          }));
+        }
       } catch (error) {
         console.error("ไม่สามารถดึงข้อมูลหมวดหมู่หรืออำเภอได้", error);
       }
@@ -137,6 +207,27 @@ export default function RequestWellnessHubAccount() {
 
     fetchMasterData();
   }, []);
+
+  const [certificateList, setCertificateList] = useState([""]);
+
+  const handleCertChange = (index, value) => {
+    setCertificateList((prev) => {
+      const next = [...prev];
+      next[index] = value;
+      return next;
+    });
+  };
+
+  const addCertField = () => {
+    setCertificateList((prev) => [...prev, ""]);
+  };
+
+  const removeCertField = (index) => {
+    setCertificateList((prev) => {
+      if (prev.length <= 1) return [""];
+      return prev.filter((_, i) => i !== index);
+    });
+  };
 
   const handleInputChange = (event) => {
     const { name, value } = event.target;
@@ -160,10 +251,10 @@ export default function RequestWellnessHubAccount() {
 
     if (!file) return;
 
-    if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+    if (!isAcceptedImage(file)) {
       setFormErrors((prev) => ({
         ...prev,
-        coverFile: "รองรับเฉพาะไฟล์ JPG, PNG และ WEBP",
+        coverFile: "ต้องเป็นไฟล์รูปภาพนามสกุล .png, .jpg และ .jpeg เท่านั้น",
       }));
       return;
     }
@@ -171,7 +262,7 @@ export default function RequestWellnessHubAccount() {
     if (file.size > MAX_COVER_SIZE) {
       setFormErrors((prev) => ({
         ...prev,
-        coverFile: "รูปหน้าปกต้องมีขนาดไม่เกิน 5 MB",
+        coverFile: "รูปหน้าปกต้องมีขนาดไม่เกิน 20 MB",
       }));
       return;
     }
@@ -205,7 +296,7 @@ export default function RequestWellnessHubAccount() {
     }
 
     const acceptedFiles = selectedFiles
-      .filter((file) => ACCEPTED_IMAGE_TYPES.includes(file.type))
+      .filter((file) => isAcceptedImage(file))
       .filter((file) => file.size <= MAX_GALLERY_SIZE)
       .slice(0, remainingSlots);
 
@@ -213,7 +304,7 @@ export default function RequestWellnessHubAccount() {
       setFormErrors((prev) => ({
         ...prev,
         galleryImages:
-          "บางไฟล์ไม่ถูกเพิ่ม เนื่องจากชนิดไฟล์ไม่รองรับ ขนาดเกิน 5 MB หรือเกินจำนวนสูงสุด",
+          "บางไฟล์ไม่ถูกเพิ่ม เนื่องจากชนิดไฟล์ไม่รองรับ (ต้องเป็นไฟล์รูปภาพนามสกุล .png, .jpg และ .jpeg เท่านั้น) ขนาดเกิน 20 MB หรือเกินจำนวนสูงสุด",
       }));
     } else {
       setFormErrors((prev) => ({ ...prev, galleryImages: "" }));
@@ -234,35 +325,133 @@ export default function RequestWellnessHubAccount() {
     setGalleryImages((prev) => prev.filter((image) => image.id !== imageId));
   };
 
-  const handleDocumentChange = (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
+  const handleAddDocumentRow = () => {
+    setDocumentRows((prev) => [
+      ...prev,
+      {
+        id: Date.now() + Math.random(),
+        type: DOCUMENT_TYPE_OPTIONS[0],
+        customType: "",
+        file: null,
+        name: "",
+        error: "",
+      },
+    ]);
+  };
 
+  const handleRemoveDocumentRow = (id) => {
+    setDocumentRows((prev) => {
+      if (prev.length <= 1) {
+        return [
+          {
+            id: Date.now(),
+            type: DOCUMENT_TYPE_OPTIONS[0],
+            customType: "",
+            file: null,
+            name: "",
+            error: "",
+          },
+        ];
+      }
+      return prev.filter((row) => row.id !== id);
+    });
+  };
+
+  const handleDocumentTypeChange = (id, newType) => {
+    setDocumentRows((prev) =>
+      prev.map((row) =>
+        row.id === id ? { ...row, type: newType, error: "" } : row
+      )
+    );
+  };
+
+  const handleDocumentCustomTypeChange = (id, newCustomType) => {
+    setDocumentRows((prev) =>
+      prev.map((row) =>
+        row.id === id ? { ...row, customType: newCustomType, error: "" } : row
+      )
+    );
+  };
+
+  const handleDocumentFileChange = (id, file) => {
     if (!file) return;
 
-    if (!ACCEPTED_DOCUMENT_TYPES.includes(file.type)) {
-      setFormErrors((prev) => ({
-        ...prev,
-        verificationDocument: "เอกสารต้องเป็นไฟล์ PDF, JPG หรือ PNG",
-      }));
+    if (!isAcceptedDocument(file)) {
+      setDocumentRows((prev) =>
+        prev.map((row) =>
+          row.id === id
+            ? { ...row, error: "เอกสารต้องเป็นไฟล์ PDF หรือรูปภาพนามสกุล .png, .jpg, .jpeg เท่านั้น" }
+            : row
+        )
+      );
       return;
     }
 
     if (file.size > MAX_DOCUMENT_SIZE) {
-      setFormErrors((prev) => ({
-        ...prev,
-        verificationDocument: "ไฟล์เอกสารต้องมีขนาดไม่เกิน 10 MB",
-      }));
+      setDocumentRows((prev) =>
+        prev.map((row) =>
+          row.id === id
+            ? { ...row, error: "ไฟล์เอกสารต้องมีขนาดไม่เกิน 10 MB" }
+            : row
+        )
+      );
       return;
     }
 
-    setVerificationDocument(file);
+    // 🔒 ดักตรวจสอบชื่อไฟล์เอกสารห้ามซ้ำกัน
+    const isDuplicateName = documentRows.some(
+      (row) =>
+        row.id !== id &&
+        row.name &&
+        row.name.trim().toLowerCase() === file.name.trim().toLowerCase()
+    );
+
+    if (isDuplicateName) {
+      setDocumentRows((prev) =>
+        prev.map((row) =>
+          row.id === id
+            ? { ...row, error: `ชื่อไฟล์ "${file.name}" ถูกเลือกไปแล้ว กรุณาเลือกไฟล์ที่ไม่ซ้ำกัน` }
+            : row
+        )
+      );
+      return;
+    }
+
+    setDocumentRows((prev) =>
+      prev.map((row) =>
+        row.id === id
+          ? {
+            ...row,
+            file: file,
+            name: file.name,
+            error: "",
+          }
+          : row
+      )
+    );
     setFormErrors((prev) => ({ ...prev, verificationDocument: "" }));
   };
 
-  const handle24HoursToggle = (enabled) => {
-    setIs24Hours(enabled);
-    if (enabled) {
+  const handleRemoveDocumentFile = (id) => {
+    setDocumentRows((prev) =>
+      prev.map((row) =>
+        row.id === id
+          ? {
+            ...row,
+            file: null,
+            name: "",
+            error: "",
+          }
+          : row
+      )
+    );
+  };
+
+
+  const handleScheduleModeChange = (mode) => {
+    setScheduleMode(mode);
+    if (mode === "24hours") {
+      setIs24Hours(true);
       const all24Hours = DAYS.reduce((result, day) => {
         result[day.key] = {
           active: true,
@@ -273,11 +462,106 @@ export default function RequestWellnessHubAccount() {
       }, {});
       setOperatingHours(all24Hours);
     } else {
-      setOperatingHours(createDefaultOperatingHours());
+      setIs24Hours(false);
+      if (mode === "same") {
+        setOperatingHours((prev) => {
+          const updated = { ...prev };
+          let anyActive = false;
+          DAYS.forEach((d) => {
+            if (updated[d.key]?.active) {
+              anyActive = true;
+              updated[d.key] = {
+                ...updated[d.key],
+                open: sameOpenTime || "09:00",
+                close: sameCloseTime || "18:00",
+              };
+            }
+          });
+          if (!anyActive) {
+            ["monday", "tuesday", "wednesday", "thursday", "friday"].forEach((key) => {
+              updated[key] = {
+                active: true,
+                open: sameOpenTime || "09:00",
+                close: sameCloseTime || "18:00",
+              };
+            });
+          }
+          return updated;
+        });
+      } else if (mode === "custom" && is24Hours) {
+        setOperatingHours(createDefaultOperatingHours());
+      }
     }
-    if (formErrors.operatingHours) {
-      setFormErrors((prev) => ({ ...prev, operatingHours: "" }));
-    }
+    setFormErrors((prev) => ({ ...prev, operatingHours: "" }));
+  };
+
+  const handleSameDayToggle = (dayKey) => {
+    setOperatingHours((prev) => {
+      const isCurrentlyActive = Boolean(prev[dayKey]?.active);
+      const nextActive = !isCurrentlyActive;
+      return {
+        ...prev,
+        [dayKey]: {
+          active: nextActive,
+          open: nextActive ? sameOpenTime || "09:00" : "",
+          close: nextActive ? sameCloseTime || "18:00" : "",
+        },
+      };
+    });
+    setFormErrors((prev) => ({ ...prev, operatingHours: "" }));
+  };
+
+  const handleSameTimeChange = (field, value) => {
+    if (field === "open") setSameOpenTime(value);
+    if (field === "close") setSameCloseTime(value);
+
+    setOperatingHours((prev) => {
+      const updated = { ...prev };
+      DAYS.forEach((d) => {
+        if (updated[d.key]?.active) {
+          updated[d.key] = {
+            ...updated[d.key],
+            [field]: value,
+          };
+        }
+      });
+      return updated;
+    });
+    setFormErrors((prev) => ({ ...prev, operatingHours: "" }));
+  };
+
+  const handleSameQuickPreset = (preset) => {
+    const open = sameOpenTime || "09:00";
+    const close = sameCloseTime || "18:00";
+
+    setOperatingHours((prev) => {
+      const updated = { ...prev };
+      DAYS.forEach((d) => {
+        if (preset === "weekdays") {
+          const isWk = ["monday", "tuesday", "wednesday", "thursday", "friday"].includes(d.key);
+          updated[d.key] = {
+            active: isWk,
+            open: isWk ? open : "",
+            close: isWk ? close : "",
+          };
+        } else if (preset === "all") {
+          updated[d.key] = {
+            active: true,
+            open: open,
+            close: close,
+          };
+        } else if (preset === "weekends") {
+          const isWe = ["saturday", "sunday"].includes(d.key);
+          updated[d.key] = {
+            active: isWe,
+            open: isWe ? open : "",
+            close: isWe ? close : "",
+          };
+        }
+      });
+      return updated;
+    });
+    setFormErrors((prev) => ({ ...prev, operatingHours: "" }));
   };
 
   const handleDayToggle = (dayKey) => {
@@ -293,6 +577,9 @@ export default function RequestWellnessHubAccount() {
         },
       };
     });
+    if (formErrors.operatingHours) {
+      setFormErrors((prev) => ({ ...prev, operatingHours: "" }));
+    }
   };
 
   const handleTimeChange = (dayKey, field, value) => {
@@ -313,49 +600,61 @@ export default function RequestWellnessHubAccount() {
     const errors = {};
 
     // ผู้สมัคร
-    if (!formData.requesterName.trim()) {
-      errors.requesterName = "กรุณาระบุชื่อผู้ยื่นคำขอ";
+    const requesterName = formData.requesterName.trim();
+    if (!requesterName) {
+      errors.requesterName = "กรุณาระบุชื่อ–นามสกุลผู้ยื่นคำขอ";
+    } else if (requesterName.length < 4 || requesterName.length > 255) {
+      errors.requesterName = "ชื่อ–นามสกุลผู้ยื่นคำขอต้องมีความยาว 4–255 ตัวอักษร";
     }
 
-    if (!formData.userEmail.trim()) {
+    const userEmail = formData.userEmail.trim();
+    if (!userEmail) {
       errors.userEmail = "กรุณาระบุอีเมล";
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.userEmail.trim())) {
-      errors.userEmail = "รูปแบบอีเมลไม่ถูกต้อง";
+    } else if (/\s/.test(formData.userEmail)) {
+      errors.userEmail = "อีเมลต้องไม่มีช่องว่าง";
+    } else if (userEmail.length < 5 || userEmail.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(userEmail)) {
+      errors.userEmail = "รูปแบบอีเมลไม่ถูกต้อง (ความยาว 5–255 ตัวอักษร)";
     }
 
-    if (!formData.tellInformation.trim()) {
+    const tellInfo = formData.tellInformation.trim();
+    if (!tellInfo) {
       errors.tellInformation = "กรุณาระบุเบอร์โทรศัพท์";
-    } else if (!/^[0-9+\-\s()]{8,20}$/.test(formData.tellInformation.trim())) {
-      errors.tellInformation = "รูปแบบเบอร์โทรศัพท์ไม่ถูกต้อง";
+    } else if (!/^(1669|[0-9]{3,4}|[0-9]{9,10})$/.test(tellInfo)) {
+      errors.tellInformation = "เบอร์โทรศัพท์ต้องเป็นตัวเลข 9–10 หลัก หรือเบอร์ฉุกเฉิน (เช่น 1669) และไม่มีสัญลักษณ์พิเศษหรือช่องว่าง";
     }
 
     // ข้อมูลบัญชีผู้ใช้
     const username = formData.username.trim();
     if (!username) {
-      errors.username = "กรุณาระบุชื่อผู้ใช้ (Username)";
-    } else if (/\s/.test(username)) {
+      errors.username = "กรุณาระบุชื่อผู้ใช้";
+    } else if (/\s/.test(formData.username)) {
       errors.username = "ชื่อผู้ใช้ต้องไม่มีช่องว่าง";
-    } else if (!/^[\x21-\x7E]{4,20}$/.test(username)) {
-      errors.username =
-        "ชื่อผู้ใช้ต้องเป็นภาษาอังกฤษ ตัวเลข หรืออักขระพิเศษ ความยาว 4–20 ตัวอักษร";
+    } else if (username.length < 4 || username.length > 20) {
+      errors.username = "ชื่อผู้ใช้ต้องมีความยาว 4–20 ตัวอักษร";
     }
 
-    if (!formData.password.trim()) {
-      errors.password = "กรุณาระบุรหัสผ่าน (Password)";
-    } else if (/\s/.test(formData.password)) {
+    const password = formData.password;
+    if (!password) {
+      errors.password = "กรุณาระบุรหัสผ่าน";
+    } else if (/\s/.test(password)) {
       errors.password = "รหัสผ่านต้องไม่มีช่องว่าง";
-    } else if (!/^[\x21-\x7E]{8}$/.test(formData.password)) {
-      errors.password =
-        "รหัสผ่านต้องเป็นภาษาอังกฤษ ตัวเลข หรืออักขระพิเศษ ความยาว 8 ตัวอักษร";
+    } else if (password.length !== 8) {
+      errors.password = "รหัสผ่านต้องมีความยาว 8 ตัวอักษรเท่านั้น";
     }
 
     // สถานประกอบการ
-    if (!formData.wellnessHubName.trim()) {
+    const hubName = formData.wellnessHubName.trim();
+    if (!hubName) {
       errors.wellnessHubName = "กรุณาระบุชื่อสถานประกอบการ";
+    } else if (hubName.length < 5 || hubName.length > 100) {
+      errors.wellnessHubName = "ชื่อสถานประกอบการต้องมีความยาว 5–100 ตัวอักษร";
     }
 
-    if (!formData.licenseId.trim()) {
+    const licenseId = formData.licenseId.trim();
+    if (!licenseId) {
       errors.licenseId = "กรุณาระบุเลขที่ใบอนุญาต";
+    } else if (/\s/.test(formData.licenseId) || !/^[A-Za-z0-9]{10,13}$/.test(licenseId)) {
+      errors.licenseId = "เลขที่ใบอนุญาตต้องเป็นภาษาอังกฤษหรือตัวเลข 10–13 ตัวอักษรและไม่มีช่องว่าง";
     }
 
     if (!formData.categoryId) {
@@ -366,23 +665,55 @@ export default function RequestWellnessHubAccount() {
       errors.districtId = "กรุณาเลือกอำเภอ/พื้นที่";
     }
 
-    if (!formData.address.trim()) {
+    const address = formData.address.trim();
+    if (!address) {
       errors.address = "กรุณาระบุที่อยู่";
+    } else if (address.length < 10 || address.length > 255) {
+      errors.address = "ที่อยู่ต้องมีความยาว 10–255 ตัวอักษร";
     }
 
-    if (!formData.googleMapsLink.trim()) {
+    const contactInfo = formData.contactInformation.trim();
+    if (contactInfo && (contactInfo.length < 3 || contactInfo.length > 255)) {
+      errors.contactInformation = "ช่องทางติดต่อเพิ่มเติมต้องมีความยาว 3–255 ตัวอักษร";
+    }
+
+    const gmapsLink = formData.googleMapsLink.trim();
+    if (!gmapsLink) {
       errors.googleMapsLink = "กรุณาระบุลิงก์ Google Maps";
-    } else if (!/^https?:\/\//i.test(formData.googleMapsLink.trim())) {
+    } else if (/\s/.test(formData.googleMapsLink)) {
+      errors.googleMapsLink = "ลิงก์ Google Maps ต้องไม่มีช่องว่าง";
+    } else if (!isGoogleMapsUrl(gmapsLink)) {
       errors.googleMapsLink =
-        "ลิงก์ Google Maps ต้องขึ้นต้นด้วย http:// หรือ https://";
+        "ต้องเป็นลิงก์จาก Google Maps (เช่น https://maps.app.goo.gl/... หรือ https://www.google.com/maps/...)";
     }
 
-    if (!formData.wellnessHubDescription.trim()) {
-      errors.wellnessHubDescription = "กรุณาระบุรายละเอียดบริการ";
+    const hubDescription = formData.wellnessHubDescription.trim();
+    if (hubDescription && hubDescription.length > 255) {
+      errors.wellnessHubDescription = "รายละเอียดสถานประกอบการต้องมีความยาวไม่เกิน 255 ตัวอักษร";
     }
 
-    if (!verificationDocument) {
-      errors.verificationDocument = "กรุณาแนบเอกสารยืนยันสิทธิ์";
+    const uploadedDocs = documentRows.filter((docRow) => docRow.file);
+    if (uploadedDocs.length === 0) {
+      errors.verificationDocument = "กรุณาแนบเอกสารยืนยันสิทธิ์อย่างน้อย 1 ไฟล์";
+    } else {
+      const invalidCustom = uploadedDocs.some(
+        (docItem) => docItem.type === "เอกสารอื่นๆ (ระบุเอง)" && !docItem.customType.trim(),
+      );
+      if (invalidCustom) {
+        errors.verificationDocument =
+          "กรุณาระบุชื่อประเภทเอกสารสำหรับรายการ 'เอกสารอื่นๆ'";
+      }
+
+      // ตรวจสอบชื่อไฟล์เอกสารซ้ำกัน
+      const fileNames = uploadedDocs
+        .map((docItem) => (docItem.name || docItem.file?.name || "").trim().toLowerCase())
+        .filter(Boolean);
+      const duplicateNames = fileNames.filter(
+        (fileName, fileIndex) => fileNames.indexOf(fileName) !== fileIndex
+      );
+      if (duplicateNames.length > 0) {
+        errors.verificationDocument = "ชื่อไฟล์เอกสารยืนยันสิทธิ์ต้องไม่ซ้ำกัน กรุณาตรวจสอบไฟล์แนบ";
+      }
     }
 
     if (!is24Hours) {
@@ -414,38 +745,52 @@ export default function RequestWellnessHubAccount() {
     if (!url || typeof url !== "string") return null;
     const trimmed = url.trim();
 
-    const atMatch = trimmed.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
-    if (atMatch) {
-      const lat = parseFloat(atMatch[1]);
-      const lng = parseFloat(atMatch[2]);
-      if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+    const isValidLatLng = (lat, lng) =>
+      !isNaN(lat) &&
+      !isNaN(lng) &&
+      lat >= 17.0 &&
+      lat <= 20.5 &&
+      lng >= 98.0 &&
+      lng <= 100.0;
+
+    // 1. หมุดสถานที่จริงใน Google Maps (!3d ละติจูด, !4d ลองจิจูด) - เอาคู่สุดท้ายที่เป็นหมุดสถานที่ปลายทางจริง
+    const placeMatches = [...trimmed.matchAll(/!3d(-?\d+(?:\.\d+)?)[^!]*!4d(-?\d+(?:\.\d+)?)/g)];
+    if (placeMatches.length > 0) {
+      const lastMatch = placeMatches[placeMatches.length - 1];
+      const lat = parseFloat(lastMatch[1]);
+      const lng = parseFloat(lastMatch[2]);
+      if (isValidLatLng(lat, lng)) {
         return { lat, lng };
       }
     }
 
-    const placeMatch = trimmed.match(/!3d(-?\d+(?:\.\d+)?)(?:.*)!4d(-?\d+(?:\.\d+)?)/);
-    if (placeMatch) {
-      const lat = parseFloat(placeMatch[1]);
-      const lng = parseFloat(placeMatch[2]);
-      if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+    // 2. Query พิกัดระบุตรงๆ เช่น ?q=lat,lng หรือ ?query=lat,lng หรือ ?ll=lat,lng
+    const queryMatches = [...trimmed.matchAll(/[?&](?:q|query|ll|destination|daddr)=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g)];
+    if (queryMatches.length > 0) {
+      const lastQueryMatch = queryMatches[queryMatches.length - 1];
+      const lat = parseFloat(lastQueryMatch[1]);
+      const lng = parseFloat(lastQueryMatch[2]);
+      if (isValidLatLng(lat, lng)) {
         return { lat, lng };
       }
     }
 
-    const qMatch = trimmed.match(/[?&](?:q|ll)=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
-    if (qMatch) {
-      const lat = parseFloat(qMatch[1]);
-      const lng = parseFloat(qMatch[2]);
-      if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+    // 3. Fallback: พิกัดกึ่งกลางกล้อง/หน้าจอ (@lat,lng)
+    const viewportMatch = trimmed.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+    if (viewportMatch) {
+      const lat = parseFloat(viewportMatch[1]);
+      const lng = parseFloat(viewportMatch[2]);
+      if (isValidLatLng(lat, lng)) {
         return { lat, lng };
       }
     }
 
-    const dirMatch = trimmed.match(/\/(?:dir|search)\/[^/]*\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/) || trimmed.match(/\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
-    if (dirMatch) {
-      const lat = parseFloat(dirMatch[1]);
-      const lng = parseFloat(dirMatch[2]);
-      if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+    // 4. Direction/Search path พิกัดปลายทาง
+    const directionMatch = trimmed.match(/\/(?:dir|search)\/[^/]*\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/) || trimmed.match(/\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+    if (directionMatch) {
+      const lat = parseFloat(directionMatch[1]);
+      const lng = parseFloat(directionMatch[2]);
+      if (isValidLatLng(lat, lng)) {
         return { lat, lng };
       }
     }
@@ -456,22 +801,59 @@ export default function RequestWellnessHubAccount() {
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    if (submitting || !validateForm()) {
+    if (submitting) return;
+
+    if (!validateForm()) {
+      setStatusModal({
+        isOpen: true,
+        type: "warning",
+        title: "กรุณากรอกข้อมูลและแนบเอกสารให้ครบถ้วน",
+        message: "กรุณากรอกข้อมูลและแนบเอกสารให้ครบถ้วน",
+      });
       return;
     }
 
     setSubmitting(true);
 
+    const licenseId = formData.licenseId.trim();
     const name = formData.wellnessHubName.trim();
     const gmapsLink = formData.googleMapsLink.trim();
     const parsedCoords = parseLatLngFromGoogleMapsLink(gmapsLink);
 
     try {
-      const existingHubsRes = await axios.get(`${API_BASE_URL}/wellness-hubs`);
-      const existingHubs = Array.isArray(existingHubsRes.data) ? existingHubsRes.data : [];
+      const [existingHubsRes, existingEmerRes] = await Promise.allSettled([
+        axios.get(`${API_BASE_URL}/wellness-hubs`),
+        axios.get(`${API_BASE_URL}/emergency-services`),
+      ]);
+      const hubsList = existingHubsRes.status === "fulfilled" && Array.isArray(existingHubsRes.value?.data)
+        ? existingHubsRes.value.data
+        : [];
+      const emerList = existingEmerRes.status === "fulfilled" && Array.isArray(existingEmerRes.value?.data)
+        ? existingEmerRes.value.data
+        : [];
+      const allExisting = [...hubsList, ...emerList];
 
-      // 1) เช็กชื่อซ้ำ
-      const isDuplicateName = existingHubs.some(
+      // 1) เช็กเลขที่ใบอนุญาตซ้ำ
+      const isDuplicateLicense = allExisting.some(
+        (hub) => String(hub.licenseId || "").trim() === licenseId
+      );
+      if (isDuplicateLicense) {
+        setFormErrors((prev) => ({
+          ...prev,
+          licenseId: "เลขที่ใบอนุญาตสถานประกอบการนี้มีอยู่ในระบบแล้ว กรุณาตรวจสอบอีกครั้ง",
+        }));
+        setSubmitting(false);
+        setStatusModal({
+          isOpen: true,
+          type: "warning",
+          title: "ข้อมูลซ้ำในระบบ",
+          message: "เลขที่ใบอนุญาตสถานประกอบการนี้มีอยู่ในระบบแล้ว กรุณาตรวจสอบอีกครั้ง",
+        });
+        return;
+      }
+
+      // 2) เช็กชื่อซ้ำ
+      const isDuplicateName = allExisting.some(
         (hub) => String(hub.wellnessHubName || "").trim().toLowerCase() === name.toLowerCase()
       );
       if (isDuplicateName) {
@@ -480,33 +862,51 @@ export default function RequestWellnessHubAccount() {
           wellnessHubName: "ชื่อสถานประกอบการนี้มีอยู่ในระบบแล้ว กรุณาใช้ชื่ออื่น",
         }));
         setSubmitting(false);
+        setStatusModal({
+          isOpen: true,
+          type: "warning",
+          title: "ข้อมูลซ้ำในระบบ",
+          message: "ชื่อสถานประกอบการนี้มีอยู่ในระบบแล้ว กรุณาใช้ชื่ออื่น",
+        });
         return;
       }
 
-      // 2) เช็กพิกัด / ลิงก์ Google Maps ซ้ำ
+      // 3) เช็กพิกัด / ลิงก์ Google Maps ซ้ำ
+      const isDuplicateLink = allExisting.some(
+        (hub) => hub.googleMapsLink && String(hub.googleMapsLink).trim().toLowerCase() === gmapsLink.toLowerCase()
+      );
+
+      let isDuplicateCoords = false;
       if (parsedCoords) {
-        const isDuplicateLocation = existingHubs.some((hub) => {
-          const sameLink = hub.googleMapsLink && String(hub.googleMapsLink).trim() === gmapsLink;
+        isDuplicateCoords = allExisting.some((hub) => {
           const hLat = parseFloat(hub.wellnessHubLatitude ?? hub.latitude);
           const hLng = parseFloat(hub.wellnessHubLongitude ?? hub.longitude);
 
-          const sameCoords =
+          return (
             !isNaN(hLat) &&
             !isNaN(hLng) &&
             Math.abs(hLat - parsedCoords.lat) < 0.0001 &&
-            Math.abs(hLng - parsedCoords.lng) < 0.0001;
-
-          return sameLink || sameCoords;
+            Math.abs(hLng - parsedCoords.lng) < 0.0001
+          );
         });
+      }
 
-        if (isDuplicateLocation) {
-          setFormErrors((prev) => ({
-            ...prev,
-            googleMapsLink: "พิกัดแผนที่ หรือลิงก์ Google Maps นี้มีอยู่ในระบบแล้ว กรุณาตรวจสอบอีกครั้ง",
-          }));
-          setSubmitting(false);
-          return;
-        }
+      if (isDuplicateLink || isDuplicateCoords) {
+        const duplicateMsg = isDuplicateLink
+          ? "ลิงก์ Google Maps นี้มีอยู่ในระบบแล้ว กรุณาตรวจสอบอีกครั้ง"
+          : "พิกัดแผนที่จาก Google Maps นี้มีอยู่ในระบบแล้ว กรุณาตรวจสอบอีกครั้ง";
+        setFormErrors((prev) => ({
+          ...prev,
+          googleMapsLink: duplicateMsg,
+        }));
+        setSubmitting(false);
+        setStatusModal({
+          isOpen: true,
+          type: "warning",
+          title: "ข้อมูลซ้ำในระบบ",
+          message: duplicateMsg,
+        });
+        return;
       }
     } catch (err) {
       console.warn("⚠️ ไม่สามารถเช็กข้อมูลซ้ำล่วงหน้าได้:", err);
@@ -515,7 +915,18 @@ export default function RequestWellnessHubAccount() {
     try {
       const coverImage = coverFile ? await readFileAsDataUrl(coverFile) : "";
       const galleryImageValues = galleryImages.map((image) => image.preview);
-      const documentValue = await readFileAsDataUrl(verificationDocument);
+
+      const validDocs = documentRows.filter((row) => row.file);
+      const docsPayload = await Promise.all(
+        validDocs.map(async (row) => ({
+          type:
+            row.type === "เอกสารอื่นๆ (ระบุเอง)"
+              ? row.customType.trim() || "เอกสารอื่นๆ"
+              : row.type,
+          name: row.file.name,
+          data: await readFileAsDataUrl(row.file),
+        })),
+      );
 
       const payload = {
         licenseId: formData.licenseId.trim(),
@@ -541,10 +952,12 @@ export default function RequestWellnessHubAccount() {
         wellnessHubImg: coverImage || "",
         wellnessHubGallery: JSON.stringify(galleryImageValues),
 
-        certificateType: formData.certificateType.trim(),
+        certificateType: certificateList
+          .map((c) => c.trim())
+          .filter(Boolean)
+          .join(", "),
 
-        verificationDocuments: documentValue,
-        verificationDocumentName: verificationDocument.name,
+        verificationDocuments: JSON.stringify(docsPayload),
       };
 
       await axios.post(`${API_BASE_URL}/account-requests`, payload, {
@@ -554,12 +967,44 @@ export default function RequestWellnessHubAccount() {
         },
       });
 
-      setShowSuccessModal(true);
+      setStatusModal({
+        isOpen: true,
+        type: "success",
+        title: "ส่งข้อมูลสำเร็จ!!",
+        message: `ระบบได้นำส่งเอกสารคำร้องขอเปิดใช้งานสำหรับ "${name}" ไปยังเจ้าหน้าที่เรียบร้อยแล้ว`,
+        hubName: name,
+        email: formData.userEmail.trim(),
+      });
     } catch (error) {
+      const errorMsg = getErrorMessage(error);
+      const isDuplicate =
+        errorMsg.includes("ซ้ำ") ||
+        errorMsg.includes("มีอยู่แล้ว") ||
+        errorMsg.includes("ถูกใช้งานแล้ว") ||
+        errorMsg.includes("รอตรวจสอบ");
+
+      if (errorMsg.includes("เลขใบอนุญาต") || errorMsg.includes("เลขที่ใบอนุญาต")) {
+        setFormErrors((prev) => ({ ...prev, licenseId: errorMsg }));
+      } else if (errorMsg.includes("ชื่อผู้ใช้") || errorMsg.includes("Username")) {
+        setFormErrors((prev) => ({ ...prev, username: errorMsg }));
+      } else if (errorMsg.includes("ชื่อสถานประกอบการ")) {
+        setFormErrors((prev) => ({ ...prev, wellnessHubName: errorMsg }));
+      } else if (errorMsg.includes("Google Maps") || errorMsg.includes("พิกัด")) {
+        setFormErrors((prev) => ({ ...prev, googleMapsLink: errorMsg }));
+      }
+
       setFormErrors((prev) => ({
         ...prev,
-        submit: getErrorMessage(error),
+        submit: errorMsg,
       }));
+      setStatusModal({
+        isOpen: true,
+        type: isDuplicate ? "warning" : "error",
+        title: isDuplicate
+          ? "ข้อมูลซ้ำในระบบ"
+          : "เกิดข้อผิดพลาดในการส่งข้อมูล กรุณาลองใหม่อีกครั้ง",
+        message: errorMsg,
+      });
     } finally {
       setSubmitting(false);
     }
@@ -569,15 +1014,6 @@ export default function RequestWellnessHubAccount() {
     <main className="request-account-page">
       <header className="request-account-hero">
         <div className="request-account-container">
-          <button
-            type="button"
-            className="request-account-back"
-            onClick={() => navigate(-1)}
-          >
-            <ArrowLeft />
-            กลับหน้าก่อนหน้า
-          </button>
-
           <div className="request-account-hero__layout">
             <div>
               <p className="request-account-eyebrow">WELLNESS HUB OWNERSHIP</p>
@@ -710,20 +1146,28 @@ export default function RequestWellnessHubAccount() {
                     id="wellnessHubName"
                     name="wellnessHubName"
                     type="text"
+                    maxLength={100}
                     value={formData.wellnessHubName}
                     onChange={handleInputChange}
-                    placeholder="เช่น นวดแผนไทย เชียงใหม่"
+                    placeholder="เช่น นวดแผนไทย เชียงใหม่ (5–100 ตัวอักษร)"
                     className={
                       formErrors.wellnessHubName
                         ? "request-account-input--error"
                         : ""
                     }
                   />
-                  {formErrors.wellnessHubName && (
-                    <p className="request-account-field-error">
-                      {formErrors.wellnessHubName}
-                    </p>
-                  )}
+                  <div className="request-account-field-footer">
+                    {formErrors.wellnessHubName ? (
+                      <p className="request-account-field-error">
+                        {formErrors.wellnessHubName}
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="request-account-char-count">
+                      {(formData.wellnessHubName || "").length}/100
+                    </span>
+                  </div>
                 </div>
 
                 <div className="request-account-field">
@@ -734,18 +1178,26 @@ export default function RequestWellnessHubAccount() {
                     id="licenseId"
                     name="licenseId"
                     type="text"
+                    maxLength={13}
                     value={formData.licenseId}
                     onChange={handleInputChange}
-                    placeholder="เช่น 5001234567"
+                    placeholder="เช่น 5001234567 (10–13 ตัวอักษร)"
                     className={
                       formErrors.licenseId ? "request-account-input--error" : ""
                     }
                   />
-                  {formErrors.licenseId && (
-                    <p className="request-account-field-error">
-                      {formErrors.licenseId}
-                    </p>
-                  )}
+                  <div className="request-account-field-footer">
+                    {formErrors.licenseId ? (
+                      <p className="request-account-field-error">
+                        {formErrors.licenseId}
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="request-account-char-count">
+                      {(formData.licenseId || "").length}/13
+                    </span>
+                  </div>
                 </div>
 
                 <div className="request-account-field">
@@ -813,17 +1265,43 @@ export default function RequestWellnessHubAccount() {
                 </div>
 
                 <div className="request-account-field request-account-field--full">
-                  <label htmlFor="certificateType">
-                    ประเภทใบรับรอง / มาตรฐาน
-                  </label>
-                  <input
-                    id="certificateType"
-                    name="certificateType"
-                    type="text"
-                    value={formData.certificateType}
-                    onChange={handleInputChange}
-                    placeholder="เช่น มาตรฐาน SHA Plus, นวดเพื่อสุขภาพ (สบส.)"
-                  />
+                  <div className="request-account-cert-header">
+                    <label>
+                      ประเภทใบรับรอง / มาตรฐาน (1 ใบต่อ 1 ช่อง)
+                    </label>
+                    <button
+                      type="button"
+                      className="request-account-btn-add-cert"
+                      onClick={addCertField}
+                    >
+                      <Plus size={14} />
+                      เพิ่มใบรับรอง
+                    </button>
+                  </div>
+
+                  <div className="request-account-cert-list">
+                    {certificateList.map((cert, index) => (
+                      <div key={index} className="request-account-cert-row">
+                        <input
+                          type="text"
+                          value={cert}
+                          onChange={(e) => handleCertChange(index, e.target.value)}
+                          placeholder={`เช่น มาตรฐาน SHA Plus, นวดไทยเพื่อสุขภาพ สบส., Green Hotel (ระบุมาตรฐาน/รางวัล หรือเว้นว่างได้)`}
+                        />
+                        {certificateList.length > 1 && (
+                          <button
+                            type="button"
+                            className="request-account-btn-del-cert"
+                            onClick={() => removeCertField(index)}
+                            title="ลบใบรับรองนี้"
+                            aria-label={`ลบใบรับรองที่ ${index + 1}`}
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </section>
@@ -858,7 +1336,7 @@ export default function RequestWellnessHubAccount() {
                       <div className="request-account-upload-placeholder">
                         <ImagePlus />
                         <strong>เพิ่มรูปหน้าปก</strong>
-                        <span>JPG, PNG หรือ WEBP</span>
+                        <span>JPG, JPEG หรือ PNG (ไม่เกิน 20 MB)</span>
                       </div>
                     )}
 
@@ -871,7 +1349,7 @@ export default function RequestWellnessHubAccount() {
                   <input
                     ref={coverInputRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
+                    accept=".png,.jpg,.jpeg,image/png,image/jpeg"
                     hidden
                     onChange={handleCoverChange}
                   />
@@ -923,7 +1401,7 @@ export default function RequestWellnessHubAccount() {
                   <input
                     ref={galleryInputRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
+                    accept=".png,.jpg,.jpeg,image/png,image/jpeg"
                     multiple
                     hidden
                     onChange={handleGalleryChange}
@@ -957,17 +1435,25 @@ export default function RequestWellnessHubAccount() {
                     id="address"
                     name="address"
                     rows={3}
+                    maxLength={255}
                     value={formData.address}
                     onChange={handleInputChange}
                     className={
                       formErrors.address ? "request-account-input--error" : ""
                     }
                   />
-                  {formErrors.address && (
-                    <p className="request-account-field-error">
-                      {formErrors.address}
-                    </p>
-                  )}
+                  <div className="request-account-field-footer">
+                    {formErrors.address ? (
+                      <p className="request-account-field-error">
+                        {formErrors.address}
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="request-account-char-count">
+                      {(formData.address || "").length}/255
+                    </span>
+                  </div>
                 </div>
 
                 <div className="request-account-field request-account-field--full">
@@ -1007,9 +1493,10 @@ export default function RequestWellnessHubAccount() {
                       id="tellInformation"
                       name="tellInformation"
                       type="tel"
+                      maxLength={10}
                       value={formData.tellInformation}
                       onChange={handleInputChange}
-                      placeholder="เช่น 0812345678"
+                      placeholder="เช่น 0812345678 (9–10 หลัก)"
                       className={
                         formErrors.tellInformation
                           ? "request-account-input--error"
@@ -1017,11 +1504,18 @@ export default function RequestWellnessHubAccount() {
                       }
                     />
                   </div>
-                  {formErrors.tellInformation && (
-                    <p className="request-account-field-error">
-                      {formErrors.tellInformation}
-                    </p>
-                  )}
+                  <div className="request-account-field-footer">
+                    {formErrors.tellInformation ? (
+                      <p className="request-account-field-error">
+                        {formErrors.tellInformation}
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="request-account-char-count">
+                      {(formData.tellInformation || "").length}/10
+                    </span>
+                  </div>
                 </div>
 
                 <div className="request-account-field">
@@ -1030,34 +1524,55 @@ export default function RequestWellnessHubAccount() {
                     id="contactInformation"
                     name="contactInformation"
                     type="text"
+                    maxLength={255}
                     value={formData.contactInformation}
                     onChange={handleInputChange}
                     placeholder="ช่องทางติดต่อเพิ่มเติม"
                   />
+                  <div className="request-account-field-footer">
+                    {formErrors.contactInformation ? (
+                      <p className="request-account-field-error">
+                        {formErrors.contactInformation}
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="request-account-char-count">
+                      {(formData.contactInformation || "").length}/255
+                    </span>
+                  </div>
                 </div>
 
                 <div className="request-account-field request-account-field--full">
                   <label htmlFor="wellnessHubDescription">
-                    รายละเอียดบริการ <em>*</em>
+                    รายละเอียดสถานประกอบการ / บริการ
                   </label>
                   <textarea
                     id="wellnessHubDescription"
                     name="wellnessHubDescription"
                     rows={5}
+                    maxLength={255}
                     value={formData.wellnessHubDescription}
                     onChange={handleInputChange}
-                    placeholder="อธิบายบริการ จุดเด่น และข้อมูลสำคัญของสถานประกอบการ"
+                    placeholder="อธิบายบริการ จุดเด่น และข้อมูลสำคัญของสถานประกอบการ (ไม่บังคับกรอก สูงสุด 255 ตัวอักษร)"
                     className={
                       formErrors.wellnessHubDescription
                         ? "request-account-input--error"
                         : ""
                     }
                   />
-                  {formErrors.wellnessHubDescription && (
-                    <p className="request-account-field-error">
-                      {formErrors.wellnessHubDescription}
-                    </p>
-                  )}
+                  <div className="request-account-field-footer">
+                    {formErrors.wellnessHubDescription ? (
+                      <p className="request-account-field-error">
+                        {formErrors.wellnessHubDescription}
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="request-account-char-count">
+                      {(formData.wellnessHubDescription || "").length}/255
+                    </span>
+                  </div>
                 </div>
               </div>
             </section>
@@ -1069,37 +1584,151 @@ export default function RequestWellnessHubAccount() {
                 <div>
                   <h2>วันและเวลาทำการ</h2>
                   <p>
-                    เลือกเฉพาะวันที่เปิดให้บริการและระบุเวลาให้ถูกต้อง
-                    หรือเปิดบริการ 24 ชั่วโมง
+                    กำหนดเวลาเปิดให้บริการของสถานประกอบการ หรือเปิดบริการ 24 ชั่วโมง
                   </p>
                 </div>
               </div>
 
-              {/* 24 Hours Toggle Banner */}
-              <div className="request-account-24hours-toggle">
-                <div className="request-account-24hours-info">
-                  <span className="request-account-24hours-title">
-                    <Clock3 size={18} /> เปิดให้บริการตลอด 24 ชั่วโมง (ทุกวัน)
-                  </span>
-                  <p className="request-account-24hours-desc">
-                    สำหรับสถานพยาบาล โรงพยาบาล หรือหน่วยบริการกู้ภัยฉุกเฉิน
-                  </p>
-                </div>
-                <label
-                  className="request-account-switch"
-                  htmlFor="toggle-24hours"
+              {/* Mode Selector Tabs */}
+              <div className="request-account-schedule-mode-bar">
+                <button
+                  type="button"
+                  className={`request-account-schedule-mode-btn ${scheduleMode === "same" ? "active" : ""}`}
+                  onClick={() => handleScheduleModeChange("same")}
                 >
-                  <input
-                    id="toggle-24hours"
-                    type="checkbox"
-                    checked={is24Hours}
-                    onChange={(e) => handle24HoursToggle(e.target.checked)}
-                  />
-                  <span />
-                </label>
+                  <Clock3 size={16} />
+                  <span>เปิดเวลาเดียวกัน</span>
+                  <small>กำหนดเวลาครั้งเดียว ใช้กับทุกวันที่เลือก</small>
+                </button>
+
+                <button
+                  type="button"
+                  className={`request-account-schedule-mode-btn ${scheduleMode === "custom" ? "active" : ""}`}
+                  onClick={() => handleScheduleModeChange("custom")}
+                >
+                  <Calendar size={16} />
+                  <span>กำหนดแยกรายวัน</span>
+                  <small>ตั้งเวลาแยกเฉพาะแต่ละวัน</small>
+                </button>
+
+                <button
+                  type="button"
+                  className={`request-account-schedule-mode-btn ${scheduleMode === "24hours" ? "active" : ""}`}
+                  onClick={() => handleScheduleModeChange("24hours")}
+                >
+                  <Sparkles size={16} />
+                  <span>เปิดตลอด 24 ชั่วโมง</span>
+                  <small>เปิดบริการทุกวันตลอดเวลา</small>
+                </button>
               </div>
 
-              {!is24Hours ? (
+              {/* MODE 1: SAME HOURS (เปิดเวลาเดียวกัน) */}
+              {scheduleMode === "same" && (
+                <div className="request-account-same-hours-panel">
+                  {/* Step 1: Day Selection */}
+                  <div className="request-account-same-section">
+                    <div className="request-account-same-section-header">
+                      <label className="request-account-same-title">
+                        1. เลือกวันเปิดให้บริการ
+                      </label>
+                      <div className="request-account-same-quick-links">
+                        <button
+                          type="button"
+                          className="request-account-quick-link-btn"
+                          onClick={() => handleSameQuickPreset("weekdays")}
+                        >
+                          จันทร์ - ศุกร์
+                        </button>
+                        <span className="request-account-link-sep">•</span>
+                        <button
+                          type="button"
+                          className="request-account-quick-link-btn"
+                          onClick={() => handleSameQuickPreset("all")}
+                        >
+                          ทุกวัน (จ.-อา.)
+                        </button>
+                        <span className="request-account-link-sep">•</span>
+                        <button
+                          type="button"
+                          className="request-account-quick-link-btn"
+                          onClick={() => handleSameQuickPreset("weekends")}
+                        >
+                          เสาร์ - อาทิตย์
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="request-account-day-pills">
+                      {DAYS.map((day) => {
+                        const isActive = Boolean(operatingHours[day.key]?.active);
+                        return (
+                          <button
+                            key={day.key}
+                            type="button"
+                            className={`request-account-day-pill ${isActive ? "request-account-day-pill--active" : ""}`}
+                            onClick={() => handleSameDayToggle(day.key)}
+                            title={isActive ? `คลิกเพื่อปิด ${day.label}` : `คลิกเพื่อเปิด ${day.label}`}
+                          >
+                            <span className="request-account-day-pill-icon">
+                              {isActive ? <Check size={14} /> : "+"}
+                            </span>
+                            <span className="request-account-day-pill-text">{day.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Step 2: Time Selection */}
+                  <div className="request-account-same-section">
+                    <label className="request-account-same-title">
+                      2. กำหนดเวลาเปิด – ปิดทำการ
+                    </label>
+
+                    <div className="request-account-same-time-box">
+                      <div className="request-account-same-time-field">
+                        <label>เวลาเปิด</label>
+                        <input
+                          type="time"
+                          value={sameOpenTime}
+                          onChange={(e) => handleSameTimeChange("open", e.target.value)}
+                        />
+                      </div>
+
+                      <span className="request-account-same-time-arrow">ถึง</span>
+
+                      <div className="request-account-same-time-field">
+                        <label>เวลาปิด</label>
+                        <input
+                          type="time"
+                          value={sameCloseTime}
+                          onChange={(e) => handleSameTimeChange("close", e.target.value)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Live Summary */}
+                  <div className="request-account-same-summary">
+                    <Clock3 size={16} />
+                    <span>
+                      สรุปเวลาทำการ:{" "}
+                      <strong>
+                        {DAYS.filter((d) => operatingHours[d.key]?.active)
+                          .map((d) => d.label.replace("วัน", ""))
+                          .join(", ") || "ยังไม่ได้เลือกวัน"}
+                      </strong>{" "}
+                      เวลา{" "}
+                      <strong>
+                        {sameOpenTime || "—"} – {sameCloseTime || "—"} น.
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* MODE 2: CUSTOM PER DAY (กำหนดแยกรายวัน) */}
+              {scheduleMode === "custom" && (
                 <div className="request-account-hours">
                   <div className="request-account-hours__header">
                     <span>วัน</span>
@@ -1159,7 +1788,10 @@ export default function RequestWellnessHubAccount() {
                     );
                   })}
                 </div>
-              ) : (
+              )}
+
+              {/* MODE 3: 24 HOURS (เปิดตลอด 24 ชั่วโมง) */}
+              {scheduleMode === "24hours" && (
                 <div className="request-account-24hours-badge">
                   <span>
                     ✓ เปิดให้บริการตลอด 24 ชั่วโมงทุกวัน (จันทร์ - อาทิตย์)
@@ -1197,6 +1829,7 @@ export default function RequestWellnessHubAccount() {
                       id="requesterName"
                       name="requesterName"
                       type="text"
+                      maxLength={255}
                       value={formData.requesterName}
                       onChange={handleInputChange}
                       placeholder="ระบุชื่อและนามสกุลจริง"
@@ -1207,11 +1840,18 @@ export default function RequestWellnessHubAccount() {
                       }
                     />
                   </div>
-                  {formErrors.requesterName && (
-                    <p className="request-account-field-error">
-                      {formErrors.requesterName}
-                    </p>
-                  )}
+                  <div className="request-account-field-footer">
+                    {formErrors.requesterName ? (
+                      <p className="request-account-field-error">
+                        {formErrors.requesterName}
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="request-account-char-count">
+                      {(formData.requesterName || "").length}/255
+                    </span>
+                  </div>
                 </div>
 
                 <div className="request-account-field">
@@ -1254,7 +1894,7 @@ export default function RequestWellnessHubAccount() {
                       maxLength={20}
                       value={formData.username}
                       onChange={handleInputChange}
-                      placeholder="กำหนดชื่อผู้ใช้ (ภาษาอังกฤษ ตัวเลข หรืออักขระพิเศษ 4–20 ตัวอักษร)"
+                      placeholder="กำหนดชื่อผู้ใช้ (ความยาว 4–20 ตัวอักษร ไม่มีช่องว่าง)"
                       className={
                         formErrors.username
                           ? "request-account-input--error"
@@ -1262,26 +1902,33 @@ export default function RequestWellnessHubAccount() {
                       }
                     />
                   </div>
-                  {formErrors.username && (
-                    <p className="request-account-field-error">
-                      {formErrors.username}
-                    </p>
-                  )}
+                  <div className="request-account-field-footer">
+                    {formErrors.username ? (
+                      <p className="request-account-field-error">
+                        {formErrors.username}
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="request-account-char-count">
+                      {(formData.username || "").length}/20
+                    </span>
+                  </div>
                 </div>
 
                 <div className="request-account-field">
                   <label htmlFor="password">
                     รหัสผ่าน (Password) <em>*</em>
                   </label>
-                  <div className="request-account-input-icon">
+                  <div className="request-account-input-icon request-account-password-wrapper">
                     <LockKeyhole />
                     <input
                       id="password"
                       name="password"
-                      type="password"
+                      type={showPassword ? "text" : "password"}
                       value={formData.password}
                       onChange={handleInputChange}
-                      placeholder="กำหนดรหัสผ่านเข้าสู่ระบบ (8 ตัวอักษร)"
+                      placeholder="กำหนดรหัสผ่านเข้าสู่ระบบ (ความยาว 8 ตัวอักษร)"
                       maxLength={8}
                       className={
                         formErrors.password
@@ -1289,64 +1936,166 @@ export default function RequestWellnessHubAccount() {
                           : ""
                       }
                     />
+                    <button
+                      type="button"
+                      className="request-account-password-toggle"
+                      onClick={() => setShowPassword(!showPassword)}
+                      title={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+                      aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+                    >
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
                   </div>
-                  {formErrors.password && (
-                    <p className="request-account-field-error">
-                      {formErrors.password}
-                    </p>
-                  )}
+                  <div className="request-account-field-footer">
+                    {formErrors.password ? (
+                      <p className="request-account-field-error">
+                        {formErrors.password}
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="request-account-char-count">
+                      {(formData.password || "").length}/8
+                    </span>
+                  </div>
                 </div>
 
                 <div className="request-account-field request-account-field--full">
-                  <label>
-                    ใบอนุญาตหรือเอกสารยืนยันสิทธิ์ <em>*</em>
-                  </label>
-                  <button
-                    type="button"
-                    className={
-                      verificationDocument
-                        ? "request-account-document request-account-document--selected"
-                        : "request-account-document"
-                    }
-                    onClick={() => documentInputRef.current?.click()}
-                  >
-                    <div className="request-account-document__icon">
-                      {verificationDocument ? <FileCheck2 /> : <FileText />}
+                  <div className="request-account-docs-header">
+                    <div>
+                      <label style={{ marginBottom: "2px" }}>
+                        เอกสารยืนยันสิทธิ์และใบอนุญาต <em>*</em>
+                      </label>
+                      <p className="request-account-docs-desc">
+                        แนบเอกสารเพื่อยืนยันตัวตนและการเปิดสถานประกอบการ (PDF, JPG, PNG ขนาดไม่เกิน 10 MB ต่อไฟล์)
+                      </p>
                     </div>
-
-                    <div className="request-account-document__content">
-                      <strong>
-                        {verificationDocument
-                          ? verificationDocument.name
-                          : "เลือกไฟล์หลักฐานยืนยันสิทธิ์"}
-                      </strong>
-                      <span>PDF, JPG หรือ PNG ขนาดไม่เกิน 10 MB</span>
-                    </div>
-
-                    <Upload />
-                  </button>
-
-                  <input
-                    ref={documentInputRef}
-                    type="file"
-                    accept=".pdf,image/jpeg,image/png"
-                    hidden
-                    onChange={handleDocumentChange}
-                  />
-
-                  {verificationDocument && (
                     <button
                       type="button"
-                      className="request-account-document-remove"
-                      onClick={() => setVerificationDocument(null)}
+                      className="request-account-btn-add-doc"
+                      onClick={handleAddDocumentRow}
                     >
-                      <X />
-                      นำไฟล์ออก
+                      <Plus size={15} />
+                      <span>เพิ่มเอกสาร</span>
                     </button>
-                  )}
+                  </div>
+
+                  <div className="request-account-docs-list">
+                    {documentRows.map((doc, index) => (
+                      <div key={doc.id} className="request-account-doc-card">
+                        <div className="request-account-doc-card__top">
+                          <span className="request-account-doc-card__num">
+                            เอกสารที่ {index + 1}
+                          </span>
+                          {documentRows.length > 1 && (
+                            <button
+                              type="button"
+                              className="request-account-doc-card__del"
+                              onClick={() => handleRemoveDocumentRow(doc.id)}
+                              title="ลบรายการเอกสารนี้"
+                            >
+                              <Trash2 size={14} />
+                              <span>ลบเอกสารนี้</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="request-account-doc-card__body">
+                          <div className="request-account-doc-type-group">
+                            <label className="request-account-doc-label">
+                              ประเภทเอกสาร <em>*</em>
+                            </label>
+                            <select
+                              value={doc.type}
+                              onChange={(e) =>
+                                handleDocumentTypeChange(doc.id, e.target.value)
+                              }
+                              className="request-account-doc-select"
+                            >
+                              {DOCUMENT_TYPE_OPTIONS.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                            </select>
+
+                            {doc.type === "เอกสารอื่นๆ (ระบุเอง)" && (
+                              <input
+                                type="text"
+                                placeholder="ระบุชื่อประเภทเอกสาร เช่น สัญญาเช่าสถานที่, หนังสือยินยอม..."
+                                value={doc.customType}
+                                onChange={(e) =>
+                                  handleDocumentCustomTypeChange(
+                                    doc.id,
+                                    e.target.value,
+                                  )
+                                }
+                                className="request-account-doc-custom-input"
+                              />
+                            )}
+                          </div>
+
+                          <div className="request-account-doc-upload-group">
+                            <label className="request-account-doc-label">
+                              ไฟล์เอกสาร <em>*</em>
+                            </label>
+                            {doc.file ? (
+                              <div className="request-account-doc-attached">
+                                <div className="request-account-doc-attached__icon">
+                                  <FileCheck2 size={20} />
+                                </div>
+                                <div className="request-account-doc-attached__info">
+                                  <strong>{doc.file.name}</strong>
+                                  <span>
+                                    {(doc.file.size / (1024 * 1024)).toFixed(2)}{" "}
+                                    MB
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  className="request-account-doc-attached__remove"
+                                  onClick={() => handleRemoveDocumentFile(doc.id)}
+                                  title="เปลี่ยนไฟล์"
+                                >
+                                  <X size={16} />
+                                </button>
+                              </div>
+                            ) : (
+                              <label className="request-account-doc-dropzone">
+                                <input
+                                  type="file"
+                                  accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                                  hidden
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    e.target.value = "";
+                                    handleDocumentFileChange(doc.id, f);
+                                  }}
+                                />
+                                <Upload size={18} />
+                                <span>คลิกเพื่อเลือกไฟล์ (PDF, JPG, JPEG, PNG)</span>
+                              </label>
+                            )}
+                          </div>
+                        </div>
+
+                        {doc.error && (
+                          <p
+                            className="request-account-field-error"
+                            style={{ marginTop: "8px" }}
+                          >
+                            {doc.error}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
 
                   {formErrors.verificationDocument && (
-                    <p className="request-account-field-error">
+                    <p
+                      className="request-account-field-error"
+                      style={{ marginTop: "10px" }}
+                    >
                       {formErrors.verificationDocument}
                     </p>
                   )}
@@ -1400,42 +2149,261 @@ export default function RequestWellnessHubAccount() {
         </form>
       </div>
 
-      {showSuccessModal && (
-        <div
-          className="request-account-modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="request-success-title"
+      <UserSubmissionModal
+        isOpen={statusModal.isOpen}
+        type={statusModal.type}
+        title={statusModal.title}
+        message={statusModal.message}
+        hubName={statusModal.hubName || formData.wellnessHubName}
+        userEmail={statusModal.email || formData.userEmail}
+        onClose={() =>
+          setStatusModal({
+            isOpen: false,
+            type: "info",
+            title: "",
+            message: "",
+            hubName: "",
+            email: "",
+          })
+        }
+        onHome={() => {
+          setStatusModal({
+            isOpen: false,
+            type: "info",
+            title: "",
+            message: "",
+            hubName: "",
+            email: "",
+          });
+          navigate("/");
+        }}
+        onTrack={() => {
+          setStatusModal({
+            isOpen: false,
+            type: "info",
+            title: "",
+            message: "",
+            hubName: "",
+            email: "",
+          });
+          navigate("/track-status");
+        }}
+      />
+    </main>
+  );
+}
+
+function UserSubmissionModal({
+  isOpen,
+  type = "info",
+  title,
+  message,
+  hubName,
+  userEmail,
+  onClose,
+  onHome,
+  onTrack,
+}) {
+  if (!isOpen) return null;
+
+  const isSuccess = type === "success";
+  const isWarning = type === "warning";
+  const isError = type === "error";
+
+  return (
+    <div
+      className="user-submit-modal-overlay"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className={`user-submit-modal-card user-submit-modal-card--${type}`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="user-submit-modal-close"
+          onClick={onClose}
+          aria-label="ปิดหน้าต่าง"
         >
-          <div className="request-account-modal">
-            <div className="request-account-modal__icon">
-              <CheckCircle2 />
+          <X size={18} />
+        </button>
+
+        {isSuccess ? (
+          <>
+            {/* Animated Document Sending Illustration */}
+            <div className="user-submit-doc-stage">
+              <div className="user-submit-ambient-glow" />
+              <div className="user-submit-pulse-ring ring-1" />
+              <div className="user-submit-pulse-ring ring-2" />
+
+              {/* Floating animated sparkles */}
+              <div className="user-submit-sparkle sparkle-1">
+                <Sparkles size={16} />
+              </div>
+              <div className="user-submit-sparkle sparkle-2">
+                <Sparkles size={14} />
+              </div>
+
+              {/* Main Document Visual */}
+              <div className="user-submit-paper-doc">
+                <div className="user-submit-doc-header">
+                  <FileText size={20} className="doc-icon" />
+                  <div className="doc-lines">
+                    <span className="doc-line l1" />
+                    <span className="doc-line l2" />
+                  </div>
+                </div>
+                <div className="user-submit-doc-body">
+                  <span className="doc-line l3" />
+                  <span className="doc-line l4" />
+                </div>
+                <div className="user-submit-stamp">
+                  <CheckCircle2 size={13} />
+                  <span>SENT</span>
+                </div>
+              </div>
+
+              {/* Flying paper plane with trail */}
+              <div className="user-submit-plane-wrap">
+                <svg
+                  className="user-submit-flight-trail"
+                  viewBox="0 0 100 60"
+                  fill="none"
+                >
+                  <path
+                    d="M10 50 C 30 50, 45 35, 75 18"
+                    stroke="rgba(16, 185, 129, 0.45)"
+                    strokeWidth="2.5"
+                    strokeDasharray="4 4"
+                  />
+                </svg>
+                <div className="user-submit-paper-plane">
+                  <Send size={22} />
+                </div>
+              </div>
             </div>
 
-            <p className="request-account-modal__eyebrow">REQUEST RECEIVED</p>
-            <h2 id="request-success-title">ส่งคำขอเรียบร้อยแล้ว</h2>
+            {/* Header & Title */}
+            <div className="user-submit-badge">
+              <Sparkles size={13} />
+              <span>ส่งเอกสารคำขอสำเร็จ</span>
+            </div>
 
-            <p>
-              ผู้ดูแลระบบจะตรวจสอบข้อมูลและเอกสาร และส่งผลการพิจารณาไปยัง
-              <strong> {formData.userEmail}</strong>
+            <h3 className="user-submit-title">
+              {title || "นำส่งเอกสารคำขอสำเร็จ!"}
+            </h3>
+            <p className="user-submit-desc">
+              {message ||
+                "ระบบได้นำส่งเอกสารและข้อมูลสถานประกอบการไปยังเจ้าหน้าที่ สสจ. เชียงใหม่ เรียบร้อยแล้ว"}
             </p>
 
-            <div className="request-account-modal__notice">
-              โดยปกติใช้เวลาตรวจสอบประมาณ 1–3 วัน
+            {/* Summary Details Box */}
+            <div className="user-submit-info-box">
+              <div className="user-submit-info-row">
+                <Building2 size={16} className="info-icon" />
+                <div className="info-content">
+                  <span className="info-label">สถานประกอบการ</span>
+                  <strong className="info-val">
+                    {hubName || "สถานประกอบการของคุณ"}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="user-submit-info-row">
+                <Mail size={16} className="info-icon" />
+                <div className="info-content">
+                  <span className="info-label">แจ้งผลการอนุมัติไปที่</span>
+                  <strong className="info-val">
+                    {userEmail || "อีเมลที่ลงทะเบียน"}
+                  </strong>
+                </div>
+              </div>
+
+              <div className="user-submit-info-row">
+                <Clock3 size={16} className="info-icon" />
+                <div className="info-content">
+                  <span className="info-label">ระยะเวลาพิจารณา</span>
+                  <strong className="info-val text-emerald">
+                    ประมาณ 1 - 3 วันทำการ
+                  </strong>
+                </div>
+              </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setShowSuccessModal(false);
-                navigate("/");
-              }}
+            {/* Action Buttons */}
+            <div className="user-submit-actions">
+              <button
+                type="button"
+                className="user-submit-btn user-submit-btn--primary"
+                onClick={onTrack}
+              >
+                <Search size={16} />
+                ติดตามสถานะคำร้อง
+              </button>
+              <button
+                type="button"
+                className="user-submit-btn user-submit-btn--secondary"
+                onClick={onHome}
+              >
+                <Home size={16} />
+                กลับสู่หน้าหลัก
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            {/* Warning or Error State */}
+            <div
+              className={`user-submit-icon-banner user-submit-icon-banner--${type}`}
             >
-              กลับหน้าแรก
-            </button>
-          </div>
-        </div>
-      )}
-    </main>
+              <div className="user-submit-ambient-glow" />
+              {isWarning ? (
+                <div className="user-submit-status-icon warning">
+                  <AlertTriangle size={36} />
+                </div>
+              ) : (
+                <div className="user-submit-status-icon error">
+                  <CircleAlert size={36} />
+                </div>
+              )}
+            </div>
+
+            <div className={`user-submit-badge user-submit-badge--${type}`}>
+              {isWarning ? (
+                <AlertTriangle size={13} />
+              ) : (
+                <CircleAlert size={13} />
+              )}
+              <span>
+                {isWarning ? "ตรวจสอบข้อมูลที่ระบุ" : "เกิดข้อผิดพลาด"}
+              </span>
+            </div>
+
+            <h3 className="user-submit-title">
+              {title ||
+                (isWarning
+                  ? "ข้อมูลไม่ถูกต้องหรือซ้ำซ้อน"
+                  : "เกิดข้อผิดพลาด")}
+            </h3>
+
+            <div className="user-submit-message-card">
+              <p>{message || "กรุณาตรวจสอบข้อมูลและลองใหม่อีกครั้ง"}</p>
+            </div>
+
+            <div className="user-submit-actions">
+              <button
+                type="button"
+                className="user-submit-btn user-submit-btn--primary"
+                onClick={onClose}
+              >
+                {isWarning ? "กลับไปตรวจสอบและแก้ไขข้อมูล" : "ตกลง"}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

@@ -4,9 +4,21 @@ import axiosInstance from "axios";
 
 import "./ListMainroute.css";
 import AdminSidebar from "../../Components/AdminSidebar/AdminSidebar";
+import AdminStatusModal from "../../Components/AdminStatusModal/AdminStatusModal";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faPenToSquare,
+  faTrashCan,
+  faSpinner,
+  faCircleExclamation,
+} from "@fortawesome/free-solid-svg-icons";
 
 // 🌟 1. ประกาศตัวแปร In-Memory Cache ไว้นอก Component
 let mainRouteCache = null;
+
+export const setMainRouteCache = (data) => {
+  mainRouteCache = data;
+};
 
 // ฟังก์ชันสำหรับเรียกเคลียร์ Cache จากหน้า CreateMainRoute หรือ EditMainRoute
 export const clearMainRouteCache = () => {
@@ -16,8 +28,9 @@ export const clearMainRouteCache = () => {
 const ListMainRoute = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const [routes, setRoutes] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [routes, setRoutes] = useState(() => mainRouteCache || []);
+  const [loading, setLoading] = useState(() => !mainRouteCache);
+  const [hasError, setHasError] = useState(false);
 
   // State สำหรับจัดการ Popup ยืนยันการลบ
   const [showDeletePopup, setShowDeletePopup] = useState(false);
@@ -26,11 +39,12 @@ const ListMainRoute = () => {
   // State สำหรับเก็บชื่อแอดมิน
   const [adminName, setAdminName] = useState("admin02");
 
-  // State จัดการ Toast Alert
-  const [popupAlert, setPopupAlert] = useState({
-    show: false,
+  // Status Modal State
+  const [statusModal, setStatusModal] = useState({
+    isOpen: false,
+    type: "info",
+    title: "",
     message: "",
-    isSuccess: true,
   });
 
   // โหลดข้อมูลแอดมิน
@@ -41,38 +55,17 @@ const ListMainRoute = () => {
     }
   }, []);
 
-  // รับ Toast แจ้งเตือนจากหน้าอื่น (เช่น หลังกด Create / Edit เสร็จ)
-  useEffect(() => {
-    if (location.state?.showToast) {
-      setPopupAlert({
-        show: true,
-        message: location.state.toastMessage,
-        isSuccess: location.state.toastType === "success",
-      });
-
-      // ล้าง state ป้องกัน popup เด้งซ้ำเวลา refresh
-      navigate(location.pathname, { replace: true });
-
-      setTimeout(() => {
-        setPopupAlert({
-          show: false,
-          message: "",
-          isSuccess: true,
-        });
-      }, 3000);
-    }
-  }, [location.state, location.pathname, navigate]);
-
-  // 🌟 2. ปรับฟังก์ชันดึงข้อมูลให้รองรับ Cache และ forceRefresh
+  // 🌟 2. ปรับฟังก์ชันดึงข้อมูลให้รองรับ Cache (Stale-While-Revalidate) และ forceRefresh
   const fetchMainRouteList = async (forceRefresh = false) => {
-    // กรณีมี Cache อยู่แล้วและไม่ได้สั่งบังคับโหลดใหม่
     if (mainRouteCache && !forceRefresh) {
       setRoutes(mainRouteCache);
       setLoading(false);
-      return;
+      setHasError(false);
+    } else {
+      setLoading(true);
     }
 
-    setLoading(true);
+    setHasError(false);
     try {
       const res = await axiosInstance.get(
         "http://localhost:8080/api/main-routes",
@@ -81,9 +74,18 @@ const ListMainRoute = () => {
 
       mainRouteCache = routeData; // บันทึกลง Cache
       setRoutes(routeData);
+      setHasError(false);
     } catch (err) {
       console.error("❌ ขัดข้องในการดึงข้อมูลตารางทะเบียนเส้นทางสุขภาพ", err);
-      setRoutes([]);
+      if (!mainRouteCache) {
+        setHasError(true);
+        setStatusModal({
+          isOpen: true,
+          type: "error",
+          title: "เกิดข้อผิดพลาด",
+          message: "เกิดข้อผิดพลาดในการโหลดข้อมูล กรุณาลองใหม่อีกครั้ง",
+        });
+      }
     } finally {
       setLoading(false);
     }
@@ -142,76 +144,29 @@ const ListMainRoute = () => {
       // บังคับดึงข้อมูลใหม่หลังลบสำเร็จ
       await fetchMainRouteList(true);
 
-      setPopupAlert({
-        show: true,
-        message: "ลบข้อมูลเส้นทางสุขภาพเสร็จสิ้น",
-        isSuccess: true,
+      setStatusModal({
+        isOpen: true,
+        type: "success",
+        title: "สำเร็จ",
+        message: "ลบข้อมูลเส้นทางสำเร็จ",
       });
-
-      setTimeout(() => {
-        setPopupAlert({
-          show: false,
-          message: "",
-          isSuccess: true,
-        });
-      }, 3000);
     } catch (err) {
       console.error("เกิดข้อผิดพลาดในการลบเส้นทาง", err);
 
       setShowDeletePopup(false);
       setSelectedRoute(null);
 
-      setPopupAlert({
-        show: true,
-        message: "ไม่สามารถลบข้อมูลเส้นทางสุขภาพได้",
-        isSuccess: false,
+      setStatusModal({
+        isOpen: true,
+        type: "error",
+        title: "เกิดข้อผิดพลาด",
+        message: "ไม่สามารถลบข้อมูลเส้นทางได้ กรุณาลองอีกครั้ง",
       });
-
-      setTimeout(() => {
-        setPopupAlert({
-          show: false,
-          message: "",
-          isSuccess: false,
-        });
-      }, 3000);
     }
   };
 
   return (
     <div className="gov-admin-layout">
-      {/* Toast Alert */}
-      {popupAlert.show && (
-        <div
-          className={`gov-toast-alert ${popupAlert.isSuccess ? "alert-success" : "alert-error"
-            }`}
-        >
-          <div className="toast-content-wrapper">
-            <i
-              className={
-                popupAlert.isSuccess
-                  ? "fa-solid fa-circle-check"
-                  : "fa-solid fa-circle-exclamation"
-              }
-            ></i>
-            <span>{popupAlert.message}</span>
-          </div>
-
-          <button
-            type="button"
-            className="btn-close-toast"
-            onClick={() =>
-              setPopupAlert({
-                show: false,
-                message: "",
-                isSuccess: true,
-              })
-            }
-            aria-label="ปิดข้อความแจ้งเตือน"
-          >
-            <i className="fa-solid fa-xmark"></i>
-          </button>
-        </div>
-      )}
 
       {/* เมนูด้านข้าง (Sidebar) */}
       <AdminSidebar activeMenu="routes" />
@@ -240,22 +195,19 @@ const ListMainRoute = () => {
             <thead>
               <tr>
                 <th style={{ width: "5%", textAlign: "center" }}>
-                  ลำดับเส้นทาง
+                  ลำดับ
                 </th>
-                <th style={{ width: "18%" }}>ชื่อเส้นทางสุขภาพ</th>
-                <th style={{ width: "18%" }}>หมวดหมู่ทั้งหมดในเส้นทาง</th>
-                <th style={{ width: "15%" }}>อำเภอในเส้นทาง</th>
-                <th style={{ width: "7%", textAlign: "center" }}>
-                  จำนวนปักหมุด
+                <th style={{ width: "19%" }}>ชื่อเส้นทางสุขภาพ</th>
+                <th style={{ width: "20%" }}>หมวดหมู่ทั้งหมดในเส้นทาง</th>
+                <th style={{ width: "16%" }}>อำเภอในเส้นทาง</th>
+                <th style={{ width: "8%", textAlign: "center" }}>
+                  จำนวนจุด
                 </th>
                 <th style={{ width: "8%", textAlign: "center" }}>ผู้สร้าง</th>
-                <th style={{ width: "8%", textAlign: "center" }}>
-                  วันที่สร้าง
+                <th style={{ width: "9%", textAlign: "center" }}>
+                  วันที่แก้ไข
                 </th>
-                <th style={{ width: "8%", textAlign: "center" }}>
-                  แก้ไขล่าสุด
-                </th>
-                <th style={{ width: "6%", textAlign: "center" }}>สถานะ</th>
+                <th style={{ width: "8%", textAlign: "center" }}>สถานะ</th>
                 <th style={{ width: "7%", textAlign: "center" }}>การจัดการ</th>
               </tr>
             </thead>
@@ -263,7 +215,7 @@ const ListMainRoute = () => {
               {loading ? (
                 <tr>
                   <td
-                    colSpan="10"
+                    colSpan="9"
                     className="gov-loading-row"
                     style={{
                       textAlign: "center",
@@ -278,6 +230,34 @@ const ListMainRoute = () => {
                     กำลังโหลดข้อมูลระบบ...
                   </td>
                 </tr>
+              ) : hasError ? (
+                <tr>
+                  <td
+                    colSpan="9"
+                    style={{
+                      textAlign: "center",
+                      color: "#ef4444",
+                      padding: "40px 0",
+                      fontSize: "14px",
+                    }}
+                  >
+                    ❌ เกิดข้อผิดพลาดในการโหลดข้อมูล กรุณาลองใหม่อีกครั้ง
+                  </td>
+                </tr>
+              ) : sortedRoutes.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan="9"
+                    style={{
+                      textAlign: "center",
+                      color: "#94a3b8",
+                      padding: "40px 0",
+                      fontSize: "14px",
+                    }}
+                  >
+                    ไม่พบข้อมูลเส้นทางท่องเที่ยวหลัก
+                  </td>
+                </tr>
               ) : (
                 sortedRoutes.map((item, index) => (
                   <tr key={item.routeId || index}>
@@ -289,16 +269,13 @@ const ListMainRoute = () => {
                       {item.categoriesPassed || item.routeDescription || "-"}
                     </td>
                     <td>{item.districtsPassed || "-"}</td>
-                    <td>{item.pinCount || 0}</td>
-                    <td>{item.createdBy || "-"}</td>
-                    <td>
-                      {item.createdAt
-                        ? new Date(item.createdAt).toLocaleDateString("th-TH")
-                        : "-"}
-                    </td>
-                    <td>
+                    <td style={{ textAlign: "center" }}>{item.pinCount || 0}</td>
+                    <td style={{ textAlign: "center" }}>{item.createdBy || "-"}</td>
+                    <td style={{ textAlign: "center" }}>
                       {item.updatedAt
                         ? new Date(item.updatedAt).toLocaleDateString("th-TH")
+                        : item.createdAt
+                        ? new Date(item.createdAt).toLocaleDateString("th-TH")
                         : "-"}
                     </td>
                     <td
@@ -306,9 +283,10 @@ const ListMainRoute = () => {
                         textAlign: "center",
                         fontWeight: "bold",
                         color: "#166534",
+                        whiteSpace: "nowrap",
                       }}
                     >
-                      เปิดใช้งาน
+                      [ เปิดใช้งาน ]
                     </td>
                     <td style={{ textAlign: "center" }}>
                       <div
@@ -324,6 +302,7 @@ const ListMainRoute = () => {
                             navigate(`/editMainRoute/${item.routeId}`)
                           }
                         >
+                          <FontAwesomeIcon icon={faPenToSquare} />
                           แก้ไข
                         </button>
                         <button
@@ -333,6 +312,7 @@ const ListMainRoute = () => {
                             setShowDeletePopup(true);
                           }}
                         >
+                          <FontAwesomeIcon icon={faTrashCan} />
                           ลบ
                         </button>
                       </div>
@@ -340,50 +320,35 @@ const ListMainRoute = () => {
                   </tr>
                 ))
               )}
-
-              {!loading && sortedRoutes.length === 0 && (
-                <tr>
-                  <td
-                    colSpan="10"
-                    style={{
-                      textAlign: "center",
-                      color: "#94a3b8",
-                      padding: "40px 0",
-                      fontSize: "14px",
-                    }}
-                  >
-                    📂 ไม่พบข้อมูลทะเบียนเส้นทางสุขภาพในระบบฐานข้อมูลกลางขณะนี้
-                  </td>
-                </tr>
-              )}
             </tbody>
           </table>
         </div>
       </main>
 
       {/* Popup ยืนยันการลบ */}
-      {showDeletePopup && (
-        <div className="popup-bg">
-          <div className="popup">
-            <div className="popup-icon error">!</div>
+      {showDeletePopup && selectedRoute && (
+        <div className="route-delete-modal-overlay" role="dialog" aria-modal="true">
+          <div className="route-delete-modal">
+            <div className="route-delete-icon">
+              <FontAwesomeIcon icon={faTrashCan} />
+            </div>
 
-            <h3>ยืนยันการลบข้อมูล</h3>
+            <h3 className="route-delete-title">ยืนยันการลบเส้นทางสุขภาพ</h3>
 
-            <p>
-              คุณต้องการลบเส้นทางสุขภาพ{" "}
-              <span className="popup-route-name">
-                {selectedRoute?.routeName}
-              </span>{" "}
-              ใช่หรือไม่?
-              <span className="popup-warning-text">
-                การดำเนินการนี้ไม่สามารถย้อนกลับได้
-              </span>
-            </p>
+            <div className="route-delete-body">
+              <p className="route-delete-desc">คุณต้องการลบเส้นทางสุขภาพ</p>
+              <div className="route-delete-name-card">
+                {selectedRoute?.routeName || "-"}
+              </div>
+              <p className="route-delete-warning-note">
+                ข้อมูลที่ลบแล้วไม่สามารถกู้คืนได้
+              </p>
+            </div>
 
-            <div className="popup-buttons">
+            <div className="route-delete-actions">
               <button
                 type="button"
-                className="cancel-btn"
+                className="btn-route-delete-cancel"
                 onClick={() => {
                   setShowDeletePopup(false);
                   setSelectedRoute(null);
@@ -394,7 +359,7 @@ const ListMainRoute = () => {
 
               <button
                 type="button"
-                className="delete-btn"
+                className="btn-route-delete-confirm"
                 onClick={handleDeleteRoute}
               >
                 ยืนยันลบ
@@ -403,6 +368,19 @@ const ListMainRoute = () => {
           </div>
         </div>
       )}
+
+      <AdminStatusModal
+        isOpen={statusModal.isOpen}
+        type={statusModal.type}
+        title={statusModal.title}
+        message={statusModal.message}
+        onClose={() =>
+          setStatusModal((previous) => ({
+            ...previous,
+            isOpen: false,
+          }))
+        }
+      />
     </div>
   );
 };

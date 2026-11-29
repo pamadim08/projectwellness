@@ -1,5 +1,6 @@
 package com.example.wellness.controller;
 
+import com.example.wellness.dto.MainRouteDTO;
 import com.example.wellness.model.MainRoute;
 import com.example.wellness.service.MainRouteService;
 import org.springframework.http.HttpStatus;
@@ -26,13 +27,17 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/main-routes")
-@CrossOrigin(origins = "http://localhost:3000")
+@CrossOrigin(origins = "http://localhost:3000", allowCredentials = "true")
 public class MainRouteController {
 
     private final MainRouteService mainRouteService;
+    private final com.example.wellness.service.SupabaseStorageService supabaseStorageService;
 
-    public MainRouteController(MainRouteService mainRouteService) {
+    public MainRouteController(
+            MainRouteService mainRouteService,
+            com.example.wellness.service.SupabaseStorageService supabaseStorageService) {
         this.mainRouteService = mainRouteService;
+        this.supabaseStorageService = supabaseStorageService;
     }
 
     // 🏛️ [GET] /api/main-routes
@@ -53,8 +58,14 @@ public class MainRouteController {
     // 🏛️ [GET] /api/main-routes/{id}
     // ค้นหาเส้นทางเจาะจงรายไอดี
     @GetMapping("/{id}")
-    public MainRoute getMainRouteById(@PathVariable Integer id) {
-        return mainRouteService.getMainRouteById(id);
+    public ResponseEntity<?> getMainRouteById(@PathVariable Integer id) {
+        MainRoute route = mainRouteService.getMainRouteById(id);
+        if (route == null) {
+            return ResponseEntity
+                    .status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "ไม่พบข้อมูลเส้นทาง"));
+        }
+        return ResponseEntity.ok(route);
     }
 
     // 🟢 เส้นทางรับข้อมูลชุดใหม่ [POST]
@@ -63,10 +74,14 @@ public class MainRouteController {
         try {
             MainRoute saved = mainRouteService.createMainRoute(payload);
             return ResponseEntity.ok(saved);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity
+                    .badRequest()
+                    .body(Map.of("message", e.getMessage()));
         } catch (Exception e) {
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("❌ ไม่สามารถดำเนินการสร้างบันทึกใหม่ได้: " + e.getMessage());
+                    .body(Map.of("message", "บันทึกเส้นทางไม่สำเร็จ กรุณาลองอีกครั้ง"));
         }
     }
 
@@ -82,11 +97,15 @@ public class MainRouteController {
             }
             return ResponseEntity
                     .status(HttpStatus.NOT_FOUND)
-                    .body("❌ ไม่พบข้อมูลเส้นทางเก่าที่ระบุไอดีเข้ามาแก้ไข");
+                    .body(Map.of("message", "ไม่พบข้อมูลเส้นทาง"));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity
+                    .badRequest()
+                    .body(Map.of("message", e.getMessage()));
         } catch (Exception e) {
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("❌ ไม่สามารถบันทึกทับรายการเก่าได้: " + e.getMessage());
+                    .body(Map.of("message", "ไม่สามารถแก้ไขข้อมูลเส้นทางหลักได้ กรุณาลองใหม่อีกครั้ง"));
         }
     }
 
@@ -108,9 +127,7 @@ public class MainRouteController {
         }
     }
 
-    // 🖼️ อัปโหลดรูปภาพเส้นทาง
-    // บันทึกไฟล์จริงไปที่ uploads/routes/
-    // และคืน filename เพื่อเอาไปเก็บใน main_routes.route_image
+    // 🖼️ อัปโหลดรูปภาพเส้นทางตรงไปยัง Supabase Storage (โฟลเดอร์ routes)
     @PostMapping("/upload-image")
     public ResponseEntity<?> uploadRouteImage(@RequestParam("file") MultipartFile file) {
         try {
@@ -120,75 +137,63 @@ public class MainRouteController {
                         .body(Map.of("message", "No file provided"));
             }
 
-            long maxBytes = 5L * 1024L * 1024L;
-
+            long maxBytes = 20L * 1024L * 1024L;
             if (file.getSize() > maxBytes) {
                 return ResponseEntity
                         .status(HttpStatus.PAYLOAD_TOO_LARGE)
-                        .body(Map.of("message", "File too large"));
+                        .body(Map.of("message", "ขนาดไฟล์รูปภาพต้องไม่เกิน 20 MB"));
             }
 
-            String contentType = file.getContentType();
+            String originalFilename = file.getOriginalFilename() != null ? file.getOriginalFilename().toLowerCase() : "";
+            String contentType = file.getContentType() != null ? file.getContentType().toLowerCase() : "";
 
-            if (contentType == null ||
-                    !(contentType.equals("image/jpeg") ||
-                            contentType.equals("image/png") ||
-                            contentType.equals("image/webp"))) {
+            boolean isAllowedExt = originalFilename.endsWith(".png") || originalFilename.endsWith(".jpg") || originalFilename.endsWith(".jpeg");
+            boolean isAllowedMime = contentType.equals("image/jpeg") || contentType.equals("image/jpg") || contentType.equals("image/png");
+
+            if (!isAllowedExt && !isAllowedMime) {
                 return ResponseEntity
                         .badRequest()
-                        .body(Map.of("message", "Invalid file type"));
+                        .body(Map.of("message", "ต้องเป็นไฟล์รูปภาพนามสกุล .png, .jpg และ .jpeg เท่านั้น"));
             }
 
-            String uploadsDir = "uploads/routes";
-            File dir = new File(uploadsDir);
-
-            if (!dir.exists()) {
-                boolean created = dir.mkdirs();
-                if (!created && !dir.exists()) {
-                    return ResponseEntity
-                            .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                            .body(Map.of("message", "Cannot create upload directory"));
-                }
-            }
-
-            String originalFilename = file.getOriginalFilename() == null
-                    ? "file"
-                    : file.getOriginalFilename();
-
-            String extension = "";
-            int dotIndex = originalFilename.lastIndexOf('.');
-
-            if (dotIndex >= 0) {
-                extension = originalFilename.substring(dotIndex);
-            }
-
-            String filename = System.currentTimeMillis()
-                    + "-"
-                    + UUID.randomUUID()
-                    + extension;
-
-            Path target = Paths.get(uploadsDir)
-                    .resolve(filename)
-                    .toAbsolutePath()
-                    .normalize();
-
-            file.transferTo(target.toFile());
-
-            return ResponseEntity.ok(Map.of("filename", filename));
-
-        } catch (IOException ioException) {
-            ioException.printStackTrace();
-            return ResponseEntity
-                    .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("message", "Failed to save file"));
+            String publicUrl = supabaseStorageService.uploadMultipartFile(file, "routes");
+            return ResponseEntity.ok(Map.of("filename", publicUrl, "url", publicUrl));
 
         } catch (Exception exception) {
             exception.printStackTrace();
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("message", exception.getMessage() != null
-                            ? exception.getMessage()
-                            : "Upload failed"));
+                    .body(Map.of("message", "Failed to upload file to Supabase: " + exception.getMessage()));
         }
     }
+
+    /*
+
+    =======MOBILE=============
+    ==========================
+
+     */
+
+    @GetMapping("/user")
+    public ResponseEntity<?> listMainRouteUser() {
+        try {
+            List<MainRouteDTO> routes = mainRouteService.listMainRouteUser();
+            return ResponseEntity.ok(routes);
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError()
+                    .body("เกิดข้อผิดพลาด: " + e.getMessage());
+        }
+    }
+
+    // GET /v1/main-routes/{id} — ดึงตาม id
+    @GetMapping("user/{id}")
+    public ResponseEntity<?> getRouteById(@PathVariable Integer id) {
+        try {
+            MainRouteDTO route = mainRouteService.getRouteById(id);
+            return ResponseEntity.ok(route);
+        } catch (Exception e) {
+            return ResponseEntity.notFound().build();
+        }
+    }
+
 }

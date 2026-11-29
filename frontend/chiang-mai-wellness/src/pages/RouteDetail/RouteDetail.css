@@ -4,32 +4,32 @@
    ========================================================================== */
 
 :root {
-  --route-ink-900: #06231d;
-  --route-ink-800: #0c342c;
+  --route-ink-900: #0f3d26;
+  --route-ink-800: #1b5336;
 
-  --route-green-600: #076653;
-  --route-green-500: #159060;
+  --route-green-600: #25704a;
+  --route-green-500: #38a169;
 
-  --route-cream: #fffdee;
+  --route-cream: #ffffff;
   --route-white: #ffffff;
-  --route-soft: #f6f4f1;
+  --route-soft: #f3f9f4;
 
-  --route-lime: #e3ef26;
-  --route-mint: #e2fbce;
+  --route-lime: #a3e635;
+  --route-mint: #f0fdf4;
 
-  --route-gold: #f2b635;
-  --route-orange: #e45c10;
+  --route-gold: #fbbf24;
+  --route-orange: #f97316;
 
-  --route-text: #4e594f;
-  --route-muted: #666a59;
+  --route-text: #3f5e4d;
+  --route-muted: #6b8074;
 
-  --route-border: rgba(6, 35, 29, 0.09);
+  --route-border: rgba(15, 61, 38, 0.09);
 
-  --route-shadow-map: 0 18px 44px rgba(6, 35, 29, 0.1);
-  --route-shadow-card: 0 8px 22px rgba(6, 35, 29, 0.06);
+  --route-shadow-map: 0 18px 44px rgba(15, 61, 38, 0.1);
+  --route-shadow-card: 0 8px 22px rgba(15, 61, 38, 0.06);
 }
 
-/* ==========================================================================
+/* ===============================
    PAGE
    ========================================================================== */
 
@@ -37,7 +37,7 @@
   min-height: 100vh;
   color: var(--route-ink-800);
   background: #ffffff;
-  font-family: "Sarabun", sans-serif;
+  font-family: "Anuphan", "Sarabun", sans-serif;
 }
 
 .route-detail-page *,
@@ -62,19 +62,15 @@
   padding: 42px 0 44px;
   color: var(--route-cream);
   background:
-    radial-gradient(circle at 0% 0%, rgba(228, 92, 16, 0.22), transparent 24%),
-    radial-gradient(
-      circle at 100% 18%,
-      rgba(227, 239, 38, 0.13),
-      transparent 24%
-    ),
-    linear-gradient(126deg, #082b24 0%, #075143 60%, #286d57 100%);
+    radial-gradient(circle at 80% 10%, rgba(251, 191, 36, 0.3), transparent 30%),
+    radial-gradient(circle at 10% 90%, rgba(132, 204, 22, 0.25), transparent 35%),
+    linear-gradient(135deg, #1b5336 0%, #25704a 48%, #38a169 100%);
 }
 
 .route-detail-hero::after {
   position: absolute;
-  right: -110px;
-  bottom: -165px;
+  right: -80px;
+  bottom: -100px;
   z-index: -1;
   width: 380px;
   height: 380px;
@@ -82,12 +78,11 @@
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    rgba(242, 182, 53, 0.98) 0%,
-    rgba(242, 182, 53, 0.58) 38%,
-    rgba(242, 182, 53, 0.14) 67%,
-    transparent 77%
+    rgba(163, 230, 53, 0.4) 0%,
+    rgba(56, 161, 105, 0.2) 60%,
+    transparent 75%
   );
-  filter: blur(3px);
+  filter: blur(40px);
 }
 
 .route-detail-back {
@@ -96,14 +91,24 @@
   gap: 8px;
   min-height: 38px;
   margin-bottom: 25px;
-  padding: 0 13px;
-  color: rgba(255, 253, 238, 0.84);
-  background: rgba(255, 253, 238, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 750;
+  padding: 0 16px;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 9999px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  font-size: 13.5px;
+  font-weight: 700;
   text-decoration: none;
+  transition: all 0.2s ease;
+}
+
+.route-detail-back:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.4);
+  transform: translateX(-3px);
 }
 
 .route-detail-back svg {
@@ -177,7 +182,7 @@
   height: 18px;
 }
 
-.route-detail-summary__card > div:last-child {
+.route-detail-summary__card>div:last-child {
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -272,11 +277,11 @@
    ========================================================================== */
 
 .route-detail-map-toolbar {
-  margin: 0 0 16px;
-  padding: 14px 16px;
+  margin: 0 0 24px;
+  padding: 16px 20px;
   background: #ffffff;
   border: 1.5px solid rgba(6, 35, 29, 0.1);
-  border-radius: 16px;
+  border-radius: 18px;
   box-shadow: 0 8px 24px rgba(6, 35, 29, 0.05);
   transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -372,6 +377,71 @@
   color: #1e293b;
 }
 
+/* 🚨 EMERGENCY & SKY DOCTOR TOGGLE BUTTON */
+.route-detail-emergency-btn {
+  position: relative;
+  overflow: hidden;
+  color: #9f1239;
+  background: #fff1f2;
+  border: 1.5px solid #fecdd3;
+  gap: 8px;
+}
+
+.route-detail-emergency-btn:hover {
+  background: #ffe4e6;
+  border-color: #fda4af;
+  color: #881337;
+  transform: translateY(-1px);
+}
+
+.route-detail-emergency-btn__icon {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.route-detail-emergency-btn__label {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.route-detail-emergency-btn__tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  background: rgba(225, 29, 72, 0.12);
+  color: #e11d48;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+
+.route-detail-emergency-btn.active {
+  color: #ffffff;
+  background: linear-gradient(135deg, #e11d48 0%, #be123c 100%);
+  border-color: #be123c;
+  box-shadow: 0 4px 16px rgba(225, 29, 72, 0.35);
+  animation: routeEmergencyActivePulse 2s infinite;
+}
+
+.route-detail-emergency-btn.active .route-detail-emergency-btn__tag {
+  background: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+@keyframes routeEmergencyActivePulse {
+
+  0%,
+  100% {
+    box-shadow: 0 4px 16px rgba(225, 29, 72, 0.35);
+  }
+
+  50% {
+    box-shadow: 0 4px 22px rgba(225, 29, 72, 0.6);
+  }
+}
+
 .route-detail-map-toolbar__body {
   margin-top: 14px;
   padding-top: 14px;
@@ -387,6 +457,7 @@
     opacity: 0;
     transform: translateY(-6px);
   }
+
   to {
     opacity: 1;
     transform: translateY(0);
@@ -673,14 +744,12 @@
   border-radius: 4px;
 }
 
-.route-detail-district-toggle input:checked + .route-detail-district-checkbox {
+.route-detail-district-toggle input:checked+.route-detail-district-checkbox {
   background: var(--route-green-600);
   border-color: var(--route-green-600);
 }
 
-.route-detail-district-toggle
-  input:checked
-  + .route-detail-district-checkbox::after {
+.route-detail-district-toggle input:checked+.route-detail-district-checkbox::after {
   position: absolute;
   top: 1px;
   left: 4px;
@@ -703,8 +772,8 @@
 .route-detail-map-card {
   position: relative;
   width: 100%;
-  height: min(65vh, 650px);
-  min-height: 520px;
+  height: 500px;
+  min-height: 440px;
   overflow: hidden;
   background: #ffffff;
   border: 1.5px solid rgba(6, 35, 29, 0.12);
@@ -778,7 +847,7 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   padding-bottom: 12px;
   border-bottom: 1px solid rgba(6, 35, 29, 0.08);
 }
@@ -799,7 +868,7 @@
   line-height: 1.3;
 }
 
-.route-detail-explorer__places-header > div > span {
+.route-detail-explorer__places-header>div>span {
   display: block;
   margin-top: 5px;
   color: var(--route-muted);
@@ -852,10 +921,12 @@
 }
 
 @keyframes route-detail-scroll-hint {
+
   0%,
   100% {
     transform: translateY(0);
   }
+
   50% {
     transform: translateY(3px);
   }
@@ -867,10 +938,11 @@
 
 .route-detail-explorer__places-scroll {
   position: relative;
-  max-height: calc(100vh - 175px);
+  max-height: 440px;
+  min-height: 360px;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 2px 10px 50px 2px;
+  padding: 4px 10px 30px 4px;
   scrollbar-width: thin;
   scrollbar-color: #9fb9a9 #edf2ee;
   overscroll-behavior: contain;
@@ -1066,10 +1138,12 @@
     stroke-opacity: 1;
     fill-opacity: 0.22;
   }
+
   50% {
     stroke-opacity: 0.68;
     fill-opacity: 0.1;
   }
+
   100% {
     stroke-opacity: 0.18;
     fill-opacity: 0.02;
@@ -1176,11 +1250,9 @@
   gap: 10px;
   color: var(--popup-category-color);
   background:
-    radial-gradient(
-      circle at 50% 50%,
+    radial-gradient(circle at 50% 50%,
       var(--popup-category-background) 0%,
-      rgba(255, 255, 255, 0) 72%
-    ),
+      rgba(255, 255, 255, 0) 72%),
     #f8faf8;
 }
 
@@ -1287,7 +1359,7 @@
   font-size: 10px;
 }
 
-.route-hub-popup__meta-row--address > span:last-child {
+.route-hub-popup__meta-row--address>span:last-child {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -1330,14 +1402,73 @@
   font-size: 12px;
   font-weight: 800;
   cursor: pointer;
+  text-decoration: none;
+  box-sizing: border-box;
 }
 
 .route-hub-popup__button:hover {
   background: var(--route-ink-800);
+  color: #ffffff;
 }
 
 .route-hub-popup__button-arrow {
   font-size: 15px;
+}
+
+.route-hub-popup__map-link-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  color: #ffffff !important;
+  background: #0f172a;
+  border-radius: 9px;
+  font-family: "Sarabun", sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  box-sizing: border-box;
+  transition: all 0.2s ease;
+}
+
+.route-hub-popup__map-link-btn:hover {
+  background: #334155;
+  color: #ffffff;
+}
+
+.route-hub-popup__emergency-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin-top: 8px;
+}
+
+.route-hub-popup__sos-call-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  color: #ffffff !important;
+  background: #e11d48;
+  border-radius: 9px;
+  font-family: "Sarabun", sans-serif;
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+  box-sizing: border-box;
+  transition: all 0.2s ease;
+}
+
+.route-hub-popup__sos-call-btn:hover {
+  background: #be123c;
+  color: #ffffff;
 }
 
 /* ==========================================================================
@@ -1371,7 +1502,7 @@
   text-align: center;
 }
 
-.route-detail-state > svg {
+.route-detail-state>svg {
   width: 38px;
   height: 38px;
   color: var(--route-green-600);
@@ -1429,10 +1560,250 @@
   animation: route-detail-spin 0.85s linear infinite;
 }
 
-@keyframes route-detail-spin {
-  to {
-    transform: rotate(360deg);
+/* ==========================================================================
+   SKY DOCTOR & EMERGENCY MODE STYLES
+   ========================================================================== */
+
+/* Leaflet Custom Marker for Sky Doctor */
+.leaflet-sky-doctor-marker-wrapper {
+  background: transparent !important;
+  border: none !important;
+}
+
+.leaflet-sky-doctor-marker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+}
+
+.leaflet-sky-doctor-pulse {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(225, 29, 72, 0.45);
+  animation: skyDoctorMarkerPulse 1.8s infinite ease-in-out;
+  pointer-events: none;
+}
+
+@keyframes skyDoctorMarkerPulse {
+  0% {
+    transform: scale(0.65);
+    opacity: 0.9;
   }
+
+  70% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+
+  100% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
+.leaflet-sky-doctor-icon {
+  position: relative;
+  z-index: 2;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #e11d48 0%, #be123c 100%);
+  border: 2.5px solid #ffffff;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  box-shadow: 0 4px 14px rgba(225, 29, 72, 0.5);
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.leaflet-sky-doctor-icon:hover {
+  transform: scale(1.12);
+}
+
+.leaflet-sky-doctor-label {
+  position: absolute;
+  bottom: -4px;
+  z-index: 3;
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+}
+
+/* Sky Doctor Popup */
+.route-hub-leaflet-popup--skydoctor .leaflet-popup-content-wrapper {
+  border: 2px solid #e11d48 !important;
+  box-shadow: 0 16px 36px rgba(225, 29, 72, 0.22) !important;
+}
+
+.route-hub-popup__sky-banner {
+  background: linear-gradient(135deg, #e11d48 0%, #9f1239 100%);
+  padding: 10px 14px;
+  color: #ffffff;
+}
+
+.route-hub-popup__sky-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.route-hub-popup__emergency-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(6, 35, 29, 0.08);
+}
+
+.route-hub-popup__sos-call-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 14px;
+  background: linear-gradient(135deg, #e11d48 0%, #be123c 100%);
+  color: #ffffff !important;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 4px 12px rgba(225, 29, 72, 0.25);
+  transition: all 0.2s ease;
+}
+
+.route-hub-popup__sos-call-btn:hover {
+  background: linear-gradient(135deg, #be123c 0%, #9f1239 100%);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(225, 29, 72, 0.35);
+}
+
+.route-hub-popup__map-link-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  color: #1e293b !important;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+
+.route-hub-popup__map-link-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a !important;
+}
+
+/* Places Header in Emergency Mode */
+.route-detail-explorer__places-header--emergency p {
+  color: #e11d48 !important;
+  font-weight: 900;
+}
+
+.route-detail-explorer__places-header--emergency h2 {
+  color: #881337 !important;
+}
+
+.route-detail-explorer__places-count--emergency {
+  background: #ffe4e6 !important;
+  color: #e11d48 !important;
+  font-weight: 800;
+  border: 1px solid #fecdd3;
+}
+
+/* Sky Doctor and Emergency Cards */
+.route-detail-hub-card--skydoctor {
+  border: 2px solid #e11d48 !important;
+  background: linear-gradient(180deg, #fff1f2 0%, #ffffff 50%) !important;
+  box-shadow: 0 6px 20px rgba(225, 29, 72, 0.12) !important;
+}
+
+.route-detail-hub-card--skydoctor:hover {
+  border-color: #be123c !important;
+  box-shadow: 0 10px 28px rgba(225, 29, 72, 0.22) !important;
+}
+
+.route-detail-hub-card--emergency {
+  border: 1.5px solid rgba(189, 9, 21, 0.3) !important;
+  background: linear-gradient(180deg, #fef2f2 0%, #ffffff 50%) !important;
+}
+
+.route-detail-skydoc-tag-icon {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.route-detail-emergency-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(6, 35, 29, 0.08);
+}
+
+.route-detail-emergency-call-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  background: #e11d48;
+  color: #ffffff !important;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+
+.route-detail-emergency-call-btn:hover {
+  background: #be123c;
+  transform: translateY(-1px);
+}
+
+.route-detail-emergency-map-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  background: #0f172a;
+  color: #ffffff !important;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+
+.route-detail-emergency-map-btn:hover {
+  background: #334155;
+  transform: translateY(-1px);
 }
 
 /* ==========================================================================
@@ -1584,6 +1955,137 @@
 }
 
 /* ==========================================================================
+   LEGEND MODAL
+   ========================================================================== */
+
+.route-detail-legend-modal {
+  width: 100%;
+  max-width: 520px;
+  max-height: 85vh;
+  background-color: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.route-detail-legend-modal__header {
+  padding: 16px 20px;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background-color: #f8fafc;
+}
+
+.route-detail-legend-modal__title-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.route-detail-legend-modal__icon {
+  color: #076653;
+}
+
+.route-detail-legend-modal__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.route-detail-legend-modal__close-btn {
+  background: none;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.route-detail-legend-modal__close-btn:hover {
+  color: #0f172a;
+  background-color: #e2e8f0;
+}
+
+.route-detail-legend-modal__body {
+  padding: 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.route-detail-legend-group__title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+  margin-bottom: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.route-detail-legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.route-detail-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: #f8fafc;
+  border-radius: 8px;
+  border: 1px solid #f1f5f9;
+}
+
+.route-detail-legend-item--skydoc {
+  background: #fef2f2;
+  border-color: #fee2e2;
+}
+
+.route-detail-legend-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.route-detail-legend-dot--district {
+  width: 16px;
+  height: 16px;
+  background: #1a2332;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.3);
+}
+
+.route-detail-legend-dot--skydoc {
+  background: #e11d48;
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.25);
+}
+
+.route-detail-legend-label {
+  font-size: 13.5px;
+  color: #334155;
+  font-weight: 500;
+}
+
+.route-detail-legend-label--skydoc {
+  color: #991b1b;
+  font-weight: 600;
+}
+
+/* ==========================================================================
    ACCESSIBILITY & REDUCED MOTION
    ========================================================================== */
 
@@ -1600,6 +2102,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .route-detail-page *,
   .route-detail-page *::before,
   .route-detail-page *::after {

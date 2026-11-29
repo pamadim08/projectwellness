@@ -1,33 +1,43 @@
 // src/pages/ProviderDashboard/ProviderDashboard.jsx
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-
 import axios from "axios";
+import { clearWellnessHubCache } from "../ListWellnesshub/ListWellnesshub";
+import { clearDashboardCache } from "../Dashboard/Dashboard";
+import { isGoogleMapsUrl } from "../../utils/googleMaps";
 
 import {
   AlertCircle,
   ArrowUpRight,
   Building2,
+  Calendar,
+  Check,
   CheckCircle2,
   Clock3,
   Edit3,
+  ExternalLink,
   Eye,
+  EyeOff,
   ImageIcon,
   KeyRound,
   LoaderCircle,
+  Lock,
   LogOut,
   Mail,
   MapPin,
   Navigation,
   Phone,
   RefreshCw,
+  RotateCcw,
   Save,
   ShieldCheck,
+  Sparkles,
   Tag,
   Trash2,
   Upload,
   UserRound,
   X,
+  ZoomIn,
 } from "lucide-react";
 
 import { useNavigate } from "react-router-dom";
@@ -67,16 +77,6 @@ const DAYS = [
   },
 ];
 
-const CERTIFICATE_OPTIONS = [
-  "ศูนย์เวลเนสประเภทสปาเพื่อสุขภาพ (Wellness Spa)",
-  "ศูนย์เวลเนสประเภทนวดเพื่อสุขภาพ (Wellness Massage)",
-  "ศูนย์เวลเนสประเภทสถานพยาบาล (Wellness Clinic)",
-  "ศูนย์เวลเนสประเภทที่พักนักท่องเที่ยว (Wellness Accommodation)",
-  "ศูนย์เวลเนสประเภทภัตตาคารและร้านอาหาร (Wellness Restaurant)",
-  "ศูนย์เวลเนสแหล่งท่องเที่ยวเชิงสุขภาพ (Wellness Tourism)",
-  "Thainess Wellness Destination",
-];
-
 function createEmptyOperatingHours() {
   return DAYS.reduce((result, day) => {
     result[day.key] = {
@@ -107,6 +107,25 @@ function displayValue(value) {
   return hasValue(value) ? String(value) : "-";
 }
 
+function formatThaiDateTime(dateString) {
+  if (!dateString) return "-";
+  try {
+    const date = new Date(dateString);
+    if (isNaN(date.getTime())) return "-";
+    return (
+      date.toLocaleDateString("th-TH", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }) + " น."
+    );
+  } catch (error) {
+    return "-";
+  }
+}
+
 function normalizeCertificate(value) {
   if (!hasValue(value)) {
     return "";
@@ -129,6 +148,36 @@ function normalizeCertificate(value) {
   } catch (error) {
     return normalizedValue;
   }
+}
+
+function normalizeCertificateList(value) {
+  if (!hasValue(value)) {
+    return [];
+  }
+
+  let parsed = value;
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch (e) {
+      if (trimmed.includes(",")) {
+        parsed = trimmed
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+      } else {
+        parsed = [trimmed];
+      }
+    }
+  }
+
+  if (!Array.isArray(parsed)) {
+    parsed = [parsed];
+  }
+
+  return parsed.map((item) => String(item).trim()).filter(Boolean);
 }
 
 function parseOperatingHours(value) {
@@ -246,7 +295,10 @@ function normalizeGalleryImages(galleryValue) {
       parsed = JSON.parse(trimmed);
     } catch (e) {
       if (trimmed.includes(",")) {
-        parsed = trimmed.split(",").map((s) => s.trim()).filter(Boolean);
+        parsed = trimmed
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
       } else {
         parsed = [trimmed];
       }
@@ -281,29 +333,70 @@ function readFileAsDataUrl(file) {
   });
 }
 
-function isGoogleMapsUrl(value) {
-  if (!hasValue(value)) {
-    return false;
+function parseLatLngFromGoogleMapsLink(url) {
+  if (!url || typeof url !== "string") return null;
+  const trimmed = url.trim();
+
+  const isValidLatLng = (lat, lng) =>
+    !isNaN(lat) &&
+    !isNaN(lng) &&
+    lat >= 17.0 &&
+    lat <= 20.5 &&
+    lng >= 98.0 &&
+    lng <= 100.0;
+
+  // 1. หมุดสถานที่จริงใน Google Maps (!3d ละติจูด, !4d ลองจิจูด) - เอาคู่สุดท้ายที่เป็นหมุดสถานที่ปลายทางจริง
+  const placeMatches = [
+    ...trimmed.matchAll(/!3d(-?\d+(?:\.\d+)?)[^!]*!4d(-?\d+(?:\.\d+)?)/g),
+  ];
+  if (placeMatches.length > 0) {
+    const lastMatch = placeMatches[placeMatches.length - 1];
+    const lat = parseFloat(lastMatch[1]);
+    const lng = parseFloat(lastMatch[2]);
+    if (isValidLatLng(lat, lng)) {
+      return { lat, lng };
+    }
   }
 
-  try {
-    const parsedUrl = new URL(String(value).trim());
-
-    const hostname = parsedUrl.hostname.toLowerCase().replace(/^www\./, "");
-
-    const allowedHosts = [
-      "google.com",
-      "maps.google.com",
-      "maps.app.goo.gl",
-      "goo.gl",
-    ];
-
-    return allowedHosts.some((allowedHost) => {
-      return hostname === allowedHost || hostname.endsWith(`.${allowedHost}`);
-    });
-  } catch (error) {
-    return false;
+  // 2. Query พิกัดระบุตรงๆ เช่น ?q=lat,lng หรือ ?query=lat,lng หรือ ?ll=lat,lng
+  const qMatches = [
+    ...trimmed.matchAll(
+      /[?&](?:q|query|ll|destination|daddr)=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g,
+    ),
+  ];
+  if (qMatches.length > 0) {
+    const lastQ = qMatches[qMatches.length - 1];
+    const lat = parseFloat(lastQ[1]);
+    const lng = parseFloat(lastQ[2]);
+    if (isValidLatLng(lat, lng)) {
+      return { lat, lng };
+    }
   }
+
+  // 3. Fallback: พิกัดกึ่งกลางกล้อง/หน้าจอ (@lat,lng)
+  const atMatch = trimmed.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+  if (atMatch) {
+    const lat = parseFloat(atMatch[1]);
+    const lng = parseFloat(atMatch[2]);
+    if (isValidLatLng(lat, lng)) {
+      return { lat, lng };
+    }
+  }
+
+  // 4. Direction/Search path พิกัดปลายทาง
+  const dirMatch =
+    trimmed.match(
+      /\/(?:dir|search)\/[^/]*\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
+    ) || trimmed.match(/\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+  if (dirMatch) {
+    const lat = parseFloat(dirMatch[1]);
+    const lng = parseFloat(dirMatch[2]);
+    if (isValidLatLng(lat, lng)) {
+      return { lat, lng };
+    }
+  }
+
+  return null;
 }
 
 function getErrorMessage(error) {
@@ -332,6 +425,9 @@ export default function ProviderDashboard() {
   const [districts, setDistricts] = useState([]);
 
   const [formData, setFormData] = useState({
+    username: "",
+    password: "",
+    confirmPassword: "",
     wellnessHubName: "",
     categoryId: "",
     certificateType: "",
@@ -347,10 +443,136 @@ export default function ProviderDashboard() {
     wellnessHubGallery: [],
   });
 
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+
+  // Change Password Modal State
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [passwordModalData, setPasswordModalData] = useState({
+    newPassword: "",
+    confirmPassword: "",
+  });
+  const [passwordModalErrors, setPasswordModalErrors] = useState({});
+  const [passwordModalSubmitting, setPasswordModalSubmitting] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
+
+  const handleOpenPasswordModal = () => {
+    setPasswordModalData({ newPassword: "", confirmPassword: "" });
+    setPasswordModalErrors({});
+    setShowNewPassword(false);
+    setShowConfirmNewPassword(false);
+    setShowPasswordModal(true);
+  };
+
+  const handleClosePasswordModal = () => {
+    if (passwordModalSubmitting) return;
+    setShowPasswordModal(false);
+    setPasswordModalData({ newPassword: "", confirmPassword: "" });
+    setPasswordModalErrors({});
+  };
+
+  const handleChangePasswordSubmit = async (e) => {
+    e.preventDefault();
+    const newPass = passwordModalData.newPassword ? passwordModalData.newPassword.trim() : "";
+    const confirmPass = passwordModalData.confirmPassword ? passwordModalData.confirmPassword.trim() : "";
+    const errors = {};
+
+    if (!newPass) {
+      errors.newPassword = "กรุณากรอกรหัสผ่านใหม่";
+    } else if (/\s/.test(newPass)) {
+      errors.newPassword = "รหัสผ่านต้องไม่มีช่องว่าง";
+    } else if (newPass.length !== 8) {
+      errors.newPassword = "รหัสผ่านต้องมีความยาว 8 ตัวอักษรเท่านั้น";
+    }
+
+    if (!confirmPass) {
+      errors.confirmPassword = "กรุณายืนยันรหัสผ่านใหม่อีกครั้ง";
+    } else if (newPass !== confirmPass) {
+      errors.confirmPassword = "รหัสผ่านยืนยันไม่ตรงกัน กรุณาตรวจสอบอีกครั้ง";
+    }
+
+    if (Object.keys(errors).length > 0) {
+      setPasswordModalErrors(errors);
+      return;
+    }
+
+    setPasswordModalSubmitting(true);
+    setPasswordModalErrors({});
+
+    try {
+      const payload = {
+        licenseId: hub?.licenseId || licenseId,
+        wellnessHubName: formData.wellnessHubName || hub?.wellnessHubName,
+        address: formData.address || hub?.address,
+        telInformation: formData.telInformation || hub?.telInformation,
+        googleMapsLink: formData.googleMapsLink || hub?.googleMapsLink || "#",
+        password: newPass,
+      };
+
+      await axios.put(`${API_BASE_URL}/wellness-hubs/${licenseId}`, payload, {
+        timeout: 30000,
+        withCredentials: true,
+      });
+
+      setHub((prev) => ({ ...prev, password: newPass }));
+      setFormData((prev) => ({ ...prev, password: "", confirmPassword: "" }));
+
+      const savedProvider = localStorage.getItem("wellnessProvider");
+      if (savedProvider) {
+        try {
+          const parsed = JSON.parse(savedProvider);
+          localStorage.setItem("wellnessProvider", JSON.stringify({ ...parsed, password: newPass }));
+        } catch (_) {}
+      }
+
+      clearWellnessHubCache();
+      clearDashboardCache();
+
+      setShowPasswordModal(false);
+      setToast({
+        type: "success",
+        title: "เปลี่ยนรหัสผ่านสำเร็จ",
+        message: "ระบบได้ทำการอัปเดตรหัสผ่านใหม่สำหรับเข้าสู่ระบบเรียบร้อยแล้ว",
+      });
+    } catch (err) {
+      console.error("Change password error:", err);
+      setPasswordModalErrors({
+        submit: getErrorMessage(err) || "ไม่สามารถเปลี่ยนรหัสผ่านได้ กรุณาลองใหม่อีกครั้ง",
+      });
+    } finally {
+      setPasswordModalSubmitting(false);
+    }
+  };
+
+  // State สำหรับจัดการรายการใบรับรอง 1 ใบต่อ 1 ช่อง
+  const [certificateList, setCertificateList] = useState([""]);
+
+  const handleCertChange = (index, value) => {
+    setCertificateList((prev) => {
+      const next = [...prev];
+      next[index] = value;
+      return next;
+    });
+  };
+
+  const addCertField = () => {
+    setCertificateList((prev) => [...prev, ""]);
+  };
+
+  const removeCertField = (index) => {
+    setCertificateList((prev) => {
+      if (prev.length <= 1) return [""];
+      return prev.filter((_, i) => i !== index);
+    });
+  };
+
   const [is24Hours, setIs24Hours] = useState(false);
   const [operatingHours, setOperatingHours] = useState(
     createEmptyOperatingHours(),
   );
+  const [scheduleMode, setScheduleMode] = useState("same"); // 'same' | 'custom' | '24hours'
+  const [sameOpenTime, setSameOpenTime] = useState("09:00");
+  const [sameCloseTime, setSameCloseTime] = useState("18:00");
 
   const [imagePreview, setImagePreview] = useState("");
   const [imageFileName, setImageFileName] = useState("");
@@ -365,17 +587,18 @@ export default function ProviderDashboard() {
   const [toast, setToast] = useState(null);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
+  // Lightbox modal state สำหรับขยายดูรูป
+  const [lightboxImage, setLightboxImage] = useState(null);
+
   const licenseId = useMemo(() => {
     const storedLicenseId =
       provider?.licenseId || localStorage.getItem("wellnessProviderLicenseId");
 
-    const parsedLicenseId = Number(storedLicenseId);
-
-    if (!Number.isInteger(parsedLicenseId) || parsedLicenseId <= 0) {
+    if (!storedLicenseId) {
       return null;
     }
 
-    return parsedLicenseId;
+    return String(storedLicenseId).trim();
   }, [provider]);
 
   const selectedCategory = useMemo(() => {
@@ -395,16 +618,6 @@ export default function ProviderDashboard() {
 
   const districtName =
     selectedDistrict?.districtName || hub?.district?.districtName || "-";
-
-  const certificateOptions = useMemo(() => {
-    const currentValue = formData.certificateType;
-
-    if (hasValue(currentValue) && !CERTIFICATE_OPTIONS.includes(currentValue)) {
-      return [currentValue, ...CERTIFICATE_OPTIONS];
-    }
-
-    return CERTIFICATE_OPTIONS;
-  }, [formData.certificateType]);
 
   const activeOperatingDays = useMemo(() => {
     return DAYS.filter((day) => operatingHours[day.key]?.active);
@@ -467,8 +680,15 @@ export default function ProviderDashboard() {
   const mapHubToForm = useCallback((hubData) => {
     const gallery = normalizeGalleryImages(hubData.wellnessHubGallery);
     const mainImg = normalizeImageSource(hubData.wellnessHubImg);
+    const certList = normalizeCertificateList(hubData.certificateType);
+
+    setCertificateList(certList.length > 0 ? certList : [""]);
 
     setFormData({
+      username: hubData.username || "",
+      password: "",
+      confirmPassword: "",
+
       wellnessHubName: hubData.wellnessHubName || "",
 
       categoryId: hubData.category?.categoryId || hubData.categoryId || "",
@@ -499,7 +719,26 @@ export default function ProviderDashboard() {
 
     const parsedHours = parseOperatingHours(hubData.operatingHours);
     setOperatingHours(parsedHours);
-    setIs24Hours(checkIs24Hours(parsedHours));
+    const is24 = checkIs24Hours(parsedHours);
+    setIs24Hours(is24);
+
+    const activeDays = DAYS.map((d) => parsedHours[d.key]).filter((d) => d && d.active);
+    let detectedMode = "same";
+    if (is24) {
+      detectedMode = "24hours";
+    } else if (activeDays.length > 0) {
+      const firstOpen = activeDays[0].open;
+      const firstClose = activeDays[0].close;
+      const allSame = activeDays.every((d) => d.open === firstOpen && d.close === firstClose);
+      detectedMode = allSame ? "same" : "custom";
+      if (firstOpen) setSameOpenTime(firstOpen);
+      if (firstClose) setSameCloseTime(firstClose);
+    } else {
+      detectedMode = "same";
+      setSameOpenTime("09:00");
+      setSameCloseTime("18:00");
+    }
+    setScheduleMode(detectedMode);
 
     setImagePreview(mainImg);
 
@@ -519,6 +758,7 @@ export default function ProviderDashboard() {
         await Promise.all([
           axios.get(`${API_BASE_URL}/wellness-hubs/${licenseId}`, {
             timeout: 30000,
+            withCredentials: true,
           }),
 
           axios.get(`${API_BASE_URL}/categories`, {
@@ -592,6 +832,120 @@ export default function ProviderDashboard() {
     }));
   };
 
+  const handleScheduleModeChange = (mode) => {
+    setScheduleMode(mode);
+    if (mode === "24hours") {
+      setIs24Hours(true);
+      const all24Hours = DAYS.reduce((result, day) => {
+        result[day.key] = {
+          active: true,
+          open: "00:00",
+          close: "23:59",
+        };
+        return result;
+      }, {});
+      setOperatingHours(all24Hours);
+    } else {
+      setIs24Hours(false);
+      if (mode === "same") {
+        setOperatingHours((prev) => {
+          const updated = { ...prev };
+          let anyActive = false;
+          DAYS.forEach((d) => {
+            if (updated[d.key]?.active) {
+              anyActive = true;
+              updated[d.key] = {
+                ...updated[d.key],
+                open: sameOpenTime || "09:00",
+                close: sameCloseTime || "18:00",
+              };
+            }
+          });
+          if (!anyActive) {
+            ["monday", "tuesday", "wednesday", "thursday", "friday"].forEach((key) => {
+              updated[key] = {
+                active: true,
+                open: sameOpenTime || "09:00",
+                close: sameCloseTime || "18:00",
+              };
+            });
+          }
+          return updated;
+        });
+      }
+    }
+    setFormErrors((prev) => ({ ...prev, operatingHours: "" }));
+  };
+
+  const handleSameDayToggle = (dayKey) => {
+    setOperatingHours((prev) => {
+      const isCurrentlyActive = Boolean(prev[dayKey]?.active);
+      const nextActive = !isCurrentlyActive;
+      return {
+        ...prev,
+        [dayKey]: {
+          active: nextActive,
+          open: nextActive ? sameOpenTime || "09:00" : "",
+          close: nextActive ? sameCloseTime || "18:00" : "",
+        },
+      };
+    });
+    setFormErrors((prev) => ({ ...prev, operatingHours: "" }));
+  };
+
+  const handleSameTimeChange = (field, value) => {
+    if (field === "open") setSameOpenTime(value);
+    if (field === "close") setSameCloseTime(value);
+
+    setOperatingHours((prev) => {
+      const updated = { ...prev };
+      DAYS.forEach((d) => {
+        if (updated[d.key]?.active) {
+          updated[d.key] = {
+            ...updated[d.key],
+            [field]: value,
+          };
+        }
+      });
+      return updated;
+    });
+    setFormErrors((prev) => ({ ...prev, operatingHours: "" }));
+  };
+
+  const handleSameQuickPreset = (preset) => {
+    const open = sameOpenTime || "09:00";
+    const close = sameCloseTime || "18:00";
+
+    setOperatingHours((prev) => {
+      const updated = { ...prev };
+      DAYS.forEach((d) => {
+        if (preset === "weekdays") {
+          const isWk = ["monday", "tuesday", "wednesday", "thursday", "friday"].includes(d.key);
+          updated[d.key] = {
+            active: isWk,
+            open: isWk ? open : "",
+            close: isWk ? close : "",
+          };
+        } else if (preset === "all") {
+          updated[d.key] = {
+            active: true,
+            open: open,
+            close: close,
+          };
+        } else if (preset === "weekends") {
+          const isWe = ["saturday", "sunday"].includes(d.key);
+          updated[d.key] = {
+            active: isWe,
+            open: isWe ? open : "",
+            close: isWe ? close : "",
+          };
+        }
+      });
+      return updated;
+    });
+    setFormErrors((prev) => ({ ...prev, operatingHours: "" }));
+  };
+
   const handleDayToggle = (dayKey) => {
     setOperatingHours((previousHours) => {
       const currentDay = previousHours[dayKey];
@@ -637,21 +991,21 @@ export default function ProviderDashboard() {
       return;
     }
 
-    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+    const allowedTypes = ["image/jpeg", "image/png", "image/jpg"];
 
     if (!allowedTypes.includes(selectedFile.type)) {
       setFormErrors((previousErrors) => ({
         ...previousErrors,
-        wellnessHubImg: "รองรับเฉพาะไฟล์ JPG, PNG และ WEBP",
+        wellnessHubImg: "ต้องเป็นไฟล์รูปภาพนามสกุล .png, .jpg และ .jpeg เท่านั้น",
       }));
 
       return;
     }
 
-    if (selectedFile.size > 5 * 1024 * 1024) {
+    if (selectedFile.size > 20 * 1024 * 1024) {
       setFormErrors((previousErrors) => ({
         ...previousErrors,
-        wellnessHubImg: "รูปภาพต้องมีขนาดไม่เกิน 5 MB",
+        wellnessHubImg: "รูปภาพต้องมีขนาดไม่เกิน 20 MB",
       }));
 
       return;
@@ -702,7 +1056,7 @@ export default function ProviderDashboard() {
 
     if (selectedFiles.length === 0) return;
 
-    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+    const allowedTypes = ["image/jpeg", "image/png", "image/jpg"];
 
     const newImages = [];
 
@@ -710,16 +1064,16 @@ export default function ProviderDashboard() {
       if (!allowedTypes.includes(file.type)) {
         setFormErrors((previousErrors) => ({
           ...previousErrors,
-          wellnessHubGallery: "รองรับเฉพาะไฟล์ JPG, PNG และ WEBP",
+          wellnessHubGallery: "ต้องเป็นไฟล์รูปภาพนามสกุล .png, .jpg และ .jpeg เท่านั้น",
         }));
 
         continue;
       }
 
-      if (file.size > 5 * 1024 * 1024) {
+      if (file.size > 20 * 1024 * 1024) {
         setFormErrors((previousErrors) => ({
           ...previousErrors,
-          wellnessHubGallery: "รูปภาพต้องมีขนาดไม่เกิน 5 MB",
+          wellnessHubGallery: "รูปภาพต้องมีขนาดไม่เกิน 20 MB ต่อรูป",
         }));
 
         continue;
@@ -777,54 +1131,71 @@ export default function ProviderDashboard() {
   const validateForm = () => {
     const errors = {};
 
-    const normalizedName = formData.wellnessHubName.trim();
+    const normalizedName = formData.wellnessHubName
+      ? formData.wellnessHubName.trim()
+      : "";
+    const normalizedTelephone = formData.telInformation
+      ? formData.telInformation.trim()
+      : "";
+    const normalizedAddress = formData.address ? formData.address.trim() : "";
+    const normalizedMapsLink = formData.googleMapsLink
+      ? formData.googleMapsLink.trim()
+      : "";
+    const normalizedContact = formData.contactInformation
+      ? formData.contactInformation.trim()
+      : "";
+    const normalizedDesc = formData.wellnessHubDescription
+      ? formData.wellnessHubDescription.trim()
+      : "";
 
-    const normalizedTelephone = formData.telInformation.trim();
-
-    const normalizedAddress = formData.address.trim();
-
-    const normalizedMapsLink = formData.googleMapsLink.trim();
-
-    const normalizedContact = formData.contactInformation.trim();
-
+    // 0. wellnessHubName: required, 3–100 ตัว
     if (!normalizedName) {
       errors.wellnessHubName = "กรุณากรอกชื่อสถานประกอบการ";
-    } else if (normalizedName.length > 255) {
-      errors.wellnessHubName = "ชื่อสถานประกอบการต้องไม่เกิน 255 ตัวอักษร";
+    } else if (normalizedName.length < 3 || normalizedName.length > 100) {
+      errors.wellnessHubName = `ชื่อสถานประกอบการต้องมีความยาว 3–100 ตัวอักษร (ปัจจุบัน ${normalizedName.length} ตัวอักษร)`;
     }
 
-    if (!formData.categoryId) {
-      errors.categoryId = "กรุณาเลือกหมวดหมู่ธุรกิจ";
-    }
-
-    if (!normalizedTelephone) {
-      errors.telInformation = "กรุณากรอกเบอร์โทรศัพท์";
-    } else if (!/^[0-9+\-\s()]{8,20}$/.test(normalizedTelephone)) {
-      errors.telInformation = "รูปแบบเบอร์โทรศัพท์ไม่ถูกต้อง";
-    }
-
-    if (normalizedContact && normalizedContact.length > 255) {
-      errors.contactInformation = "ช่องทางติดต่อต้องไม่เกิน 255 ตัวอักษร";
-    }
-
+    // 1. address: required, 10–255 ตัว
     if (!normalizedAddress) {
       errors.address = "กรุณากรอกรายละเอียดที่อยู่";
-    } else if (normalizedAddress.length > 255) {
-      errors.address = "ที่อยู่ต้องไม่เกิน 255 ตัวอักษร";
+    } else if (normalizedAddress.length < 10 || normalizedAddress.length > 255) {
+      errors.address = `ที่อยู่ต้องมีความยาว 10–255 ตัวอักษร (ปัจจุบัน ${normalizedAddress.length} ตัวอักษร)`;
     }
 
-    if (!formData.districtId) {
-      errors.districtId = "กรุณาเลือกอำเภอที่ตั้ง";
+    // 2. telInformation: required, ตัวเลข 9-10 หลัก หรือเบอร์ฉุกเฉิน ไม่มีช่องว่าง
+    if (!normalizedTelephone) {
+      errors.telInformation = "กรุณากรอกเบอร์โทรศัพท์ติดต่อ";
+    } else if (!/^(1669|[0-9]{3,4}|[0-9]{9,10})$/.test(normalizedTelephone)) {
+      errors.telInformation =
+        "เบอร์โทรศัพท์ต้องเป็นตัวเลข 9–10 หลัก หรือเบอร์ฉุกเฉิน (เช่น 1669) และไม่มีช่องว่าง";
     }
 
+    // 3. contactInformation: optional, ถ้ามี 3–255 ตัว
+    if (
+      normalizedContact &&
+      (normalizedContact.length < 3 || normalizedContact.length > 255)
+    ) {
+      errors.contactInformation = `ช่องทางติดต่อเพิ่มเติมต้องมีความยาว 3–255 ตัวอักษร (ปัจจุบัน ${normalizedContact.length} ตัวอักษร)`;
+    }
+
+    // 4. wellnessHubDescription: optional, if provided max 255 chars
+    if (normalizedDesc && normalizedDesc.length > 255) {
+      errors.wellnessHubDescription = `รายละเอียดสถานประกอบการต้องมีความยาวไม่เกิน 255 ตัวอักษร (ปัจจุบัน ${normalizedDesc.length} ตัวอักษร)`;
+    }
+
+    // 5. googleMapsLink: required, valid Google Maps URL, no whitespace
     if (!normalizedMapsLink) {
       errors.googleMapsLink = "กรุณากรอกลิงก์ Google Maps";
+    } else if (/\s/.test(normalizedMapsLink)) {
+      errors.googleMapsLink = "ลิงก์ Google Maps ต้องไม่มีช่องว่าง";
     } else if (!isGoogleMapsUrl(normalizedMapsLink)) {
-      errors.googleMapsLink = "กรุณาระบุลิงก์จาก Google Maps ที่ถูกต้อง";
+      errors.googleMapsLink =
+        "กรุณาระบุลิงก์จาก Google Maps ที่ถูกต้อง";
     }
 
-
+    // 6. Operating Hours: จันทร์–อาทิตย์
     if (!is24Hours) {
+      const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
       DAYS.forEach((day) => {
         const detail = operatingHours[day.key];
 
@@ -833,25 +1204,67 @@ export default function ProviderDashboard() {
         }
 
         if (!detail.open || !detail.close) {
-          errors.operatingHours = `กรุณาระบุเวลาเปิดและเวลาปิดของ${day.label}`;
-
+          errors.operatingHours = `เวลาทำการ: กรุณาระบุเวลาเปิดและเวลาปิดของ${day.label}`;
           return;
         }
 
-        if (detail.open >= detail.close) {
-          errors.operatingHours = `เวลาเปิดของ${day.label}ต้องน้อยกว่าเวลาปิด`;
+        if (!timePattern.test(detail.open) || !timePattern.test(detail.close)) {
+          errors.operatingHours = `เวลาทำการ: รูปแบบเวลาเปิด/ปิดของ${day.label}ต้องเป็น HH:mm`;
         }
       });
     }
 
+    // 7. username (ถ้ามีการแก้ไข)
+    const normalizedUsername = formData.username ? formData.username.trim() : "";
+    if (normalizedUsername) {
+      if (/\s/.test(normalizedUsername)) {
+        errors.username = "ชื่อผู้ใช้ (Username) ต้องไม่มีช่องว่าง";
+      } else if (normalizedUsername.length < 4 || normalizedUsername.length > 20) {
+        errors.username = "ชื่อผู้ใช้ (Username) ต้องมีความยาว 4–20 ตัวอักษร";
+      }
+    }
+
+    // 8. password & confirmPassword (ถ้าต้องการเปลี่ยนรหัสผ่าน)
+    const normalizedPassword = formData.password ? formData.password.trim() : "";
+    const normalizedConfirmPassword = formData.confirmPassword ? formData.confirmPassword.trim() : "";
+    if (normalizedPassword || normalizedConfirmPassword) {
+      if (!normalizedPassword) {
+        errors.password = "กรุณากรอกรหัสผ่านใหม่";
+      } else if (/\s/.test(normalizedPassword)) {
+        errors.password = "รหัสผ่านต้องไม่มีช่องว่าง";
+      } else if (normalizedPassword.length !== 8) {
+        errors.password = "รหัสผ่านต้องมีความยาว 8 ตัวอักษรเท่านั้น";
+      }
+
+      if (!normalizedConfirmPassword) {
+        errors.confirmPassword = "กรุณายืนยันรหัสผ่านใหม่อีกครั้ง";
+      } else if (normalizedPassword !== normalizedConfirmPassword) {
+        errors.confirmPassword = "รหัสผ่านยืนยันไม่ตรงกัน กรุณาตรวจสอบอีกครั้ง";
+      }
+    }
+
     setFormErrors(errors);
 
-    return Object.keys(errors).length === 0;
+    return errors;
   };
 
   const requestSave = () => {
-    if (!validateForm()) {
-      showToast("error", "กรุณาตรวจสอบข้อมูลที่กรอกให้ถูกต้อง");
+    const errors = validateForm();
+    const errorKeys = Object.keys(errors);
+
+    if (errorKeys.length > 0) {
+      const firstKey = errorKeys[0];
+
+      showToast("error", "กรุณากรอกข้อมูลให้ถูกต้อง");
+
+      const element =
+        document.getElementById(firstKey) ||
+        document.querySelector(`[name="${firstKey}"]`);
+
+      if (element) {
+        element.scrollIntoView({ behavior: "smooth", block: "center" });
+        element.focus?.();
+      }
 
       return;
     }
@@ -867,36 +1280,104 @@ export default function ProviderDashboard() {
     setSaving(true);
 
     try {
+      let galleryValue = null;
+      if (Array.isArray(formData.wellnessHubGallery)) {
+        galleryValue = JSON.stringify(formData.wellnessHubGallery);
+      } else if (typeof formData.wellnessHubGallery === "string") {
+        galleryValue = formData.wellnessHubGallery;
+      }
+
+      const certTypePayload = certificateList
+        .map((c) => c.trim())
+        .filter(Boolean)
+        .join(", ");
+
+      const gmapsLink = formData.googleMapsLink
+        ? formData.googleMapsLink.trim()
+        : "";
+      const parsedCoords = parseLatLngFromGoogleMapsLink(gmapsLink);
+
+      let latVal =
+        hub?.wellnessHubLatitude ??
+        (formData.wellnessHubLatitude !== ""
+          ? Number(formData.wellnessHubLatitude)
+          : null);
+      let lngVal =
+        hub?.wellnessHubLongitude ??
+        (formData.wellnessHubLongitude !== ""
+          ? Number(formData.wellnessHubLongitude)
+          : null);
+
+      if (parsedCoords) {
+        latVal = parsedCoords.lat;
+        lngVal = parsedCoords.lng;
+      }
+
       const payload = {
-        wellnessHubName: formData.wellnessHubName.trim(),
+        licenseId: licenseId,
 
-        contactInformation: formData.contactInformation.trim() || null,
+        username: formData.username
+          ? formData.username.trim()
+          : hub?.username || null,
 
-        telInformation: formData.telInformation.trim(),
+        ...(formData.password && formData.password.trim()
+          ? { password: formData.password.trim() }
+          : {}),
 
-        wellnessHubDescription: formData.wellnessHubDescription.trim() || null,
+        wellnessHubName: formData.wellnessHubName
+          ? formData.wellnessHubName.trim()
+          : hub?.wellnessHubName || null,
+
+        categoryId: formData.categoryId || hub?.category?.categoryId || null,
+
+        category:
+          formData.categoryId || hub?.category?.categoryId
+            ? {
+                categoryId: String(
+                  formData.categoryId || hub?.category?.categoryId,
+                )
+                  .trim()
+                  .toUpperCase(),
+              }
+            : null,
+
+        districtId: formData.districtId || hub?.district?.districtId || null,
+
+        district:
+          formData.districtId || hub?.district?.districtId
+            ? {
+                districtId: parseInt(
+                  formData.districtId || hub?.district?.districtId,
+                  10,
+                ),
+              }
+            : null,
 
         address: formData.address.trim(),
 
-        googleMapsLink: formData.googleMapsLink.trim(),
+        telInformation: formData.telInformation.trim(),
 
-        wellnessHubLatitude:
-          hub?.wellnessHubLatitude ?? (formData.wellnessHubLatitude !== "" ? Number(formData.wellnessHubLatitude) : null),
+        certificateType: certTypePayload || null,
 
-        wellnessHubLongitude:
-          hub?.wellnessHubLongitude ?? (formData.wellnessHubLongitude !== "" ? Number(formData.wellnessHubLongitude) : null),
+        contactInformation: formData.contactInformation
+          ? formData.contactInformation.trim() || null
+          : null,
 
-        certificateType: formData.certificateType || null,
+        wellnessHubDescription: formData.wellnessHubDescription
+          ? formData.wellnessHubDescription.trim()
+          : null,
+
+        googleMapsLink: gmapsLink,
+
+        wellnessHubLatitude: latVal,
+
+        wellnessHubLongitude: lngVal,
 
         operatingHours: JSON.stringify(operatingHours),
 
         wellnessHubImg: formData.wellnessHubImg || null,
 
-        wellnessHubGallery: JSON.stringify(formData.wellnessHubGallery || []),
-
-        category: selectedCategory || null,
-
-        district: selectedDistrict || null,
+        wellnessHubGallery: galleryValue,
       };
 
       const response = await axios.put(
@@ -904,6 +1385,7 @@ export default function ProviderDashboard() {
         payload,
         {
           timeout: 60000,
+          withCredentials: true,
           headers: {
             "Content-Type": "application/json",
           },
@@ -916,11 +1398,15 @@ export default function ProviderDashboard() {
         throw new Error("ระบบไม่ได้ส่งข้อมูลสถานประกอบการกลับมา");
       }
 
+      clearWellnessHubCache();
+      clearDashboardCache();
+
       setHub(updatedHub);
       mapHubToForm(updatedHub);
 
       const updatedProvider = {
         ...provider,
+        username: updatedHub.username || provider?.username,
         wellnessHubName: updatedHub.wellnessHubName,
         categoryId: updatedHub.category?.categoryId || null,
         categoryName: updatedHub.category?.categoryName || null,
@@ -946,7 +1432,83 @@ export default function ProviderDashboard() {
 
       setShowConfirmModal(false);
 
-      showToast("error", getErrorMessage(error));
+      if (error.response?.status === 401) {
+        showToast(
+          "error",
+          "เซสชันการเข้าสู่ระบบหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง",
+        );
+        setTimeout(() => {
+          clearProviderSession();
+          navigate("/provider/login");
+        }, 2000);
+        return;
+      }
+
+      const errorMsg = getErrorMessage(error);
+
+      // ระบุฟิลด์ที่มีปัญหาให้ขึ้นสีแดงและแจ้งเตือนอย่างชัดเจน
+      const lower = errorMsg.toLowerCase();
+      let fieldTarget = null;
+      if (lower.includes("ที่อยู่") || lower.includes("address")) {
+        setFormErrors((prev) => ({ ...prev, address: errorMsg }));
+        fieldTarget = "address";
+      } else if (lower.includes("โทรศัพท์") || lower.includes("tel")) {
+        setFormErrors((prev) => ({ ...prev, telInformation: errorMsg }));
+        fieldTarget = "telInformation";
+      } else if (
+        lower.includes("google") ||
+        lower.includes("พิกัด") ||
+        lower.includes("ละติจูด") ||
+        lower.includes("ลองจิจูด") ||
+        lower.includes("maps")
+      ) {
+        setFormErrors((prev) => ({ ...prev, googleMapsLink: errorMsg }));
+        fieldTarget = "googleMapsLink";
+      } else if (
+        lower.includes("คำอธิบาย") ||
+        lower.includes("รายละเอียด") ||
+        lower.includes("description")
+      ) {
+        setFormErrors((prev) => ({
+          ...prev,
+          wellnessHubDescription: errorMsg,
+        }));
+        fieldTarget = "wellnessHubDescription";
+      } else if (
+        lower.includes("เวลา") ||
+        lower.includes("ชั่วโมง") ||
+        lower.includes("hours")
+      ) {
+        setFormErrors((prev) => ({ ...prev, operatingHours: errorMsg }));
+        fieldTarget = "operatingHours";
+      } else if (
+        lower.includes("ภาพ") ||
+        lower.includes("รูป") ||
+        lower.includes("image")
+      ) {
+        setFormErrors((prev) => ({ ...prev, wellnessHubImg: errorMsg }));
+        fieldTarget = "wellnessHubImg";
+      } else if (
+        lower.includes("ใบรับรอง") ||
+        lower.includes("certificate")
+      ) {
+        setFormErrors((prev) => ({ ...prev, certificateType: errorMsg }));
+        fieldTarget = "certificateType";
+      }
+
+      showToast("error", "ไม่สามารถแก้ไขข้อมูลสถานประกอบการได้ กรุณาลองใหม่อีกครั้ง");
+
+      if (fieldTarget) {
+        setTimeout(() => {
+          const el =
+            document.getElementById(fieldTarget) ||
+            document.querySelector(`[name="${fieldTarget}"]`);
+          if (el) {
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            el.focus?.();
+          }
+        }, 100);
+      }
     } finally {
       setSaving(false);
     }
@@ -1032,6 +1594,7 @@ export default function ProviderDashboard() {
         </div>
       )}
 
+      {/* Header Topbar */}
       <header className="provider-dashboard-topbar">
         <div className="provider-dashboard-container provider-dashboard-topbar__inner">
           <div className="provider-dashboard-brand">
@@ -1046,6 +1609,19 @@ export default function ProviderDashboard() {
           </div>
 
           <div className="provider-dashboard-topbar__actions">
+            {/* Direct Public Preview Link */}
+            <a
+              href={`/wellness-hubs/${hub.licenseId}`}
+              target="_blank"
+              rel="noreferrer"
+              className="provider-dashboard-button provider-dashboard-button--preview"
+              title="เปิดดูหน้าสถานประกอบการบนมุมมองของผู้ใช้ทั่วไป"
+            >
+              <Eye />
+              <span>ดูหน้าร้านจริง</span>
+              <ExternalLink size={14} />
+            </a>
+
             {!editing ? (
               <button
                 type="button"
@@ -1093,11 +1669,12 @@ export default function ProviderDashboard() {
       </header>
 
       <div className="provider-dashboard-container provider-dashboard-content">
+        {/* Profile Hero Header */}
         <section className="provider-dashboard-profile-header">
           <div className="provider-dashboard-profile-header__main">
             <div className="provider-dashboard-profile-header__label">
               <Building2 />
-              <span>สถานประกอบการของคุณ</span>
+              <span>สถานประกอบการที่ได้รับสิทธิ์</span>
             </div>
 
             <h1>{displayValue(hub.wellnessHubName)}</h1>
@@ -1121,33 +1698,58 @@ export default function ProviderDashboard() {
                 }
               >
                 <i />
-                {isActive ? "บัญชีพร้อมใช้งาน" : "บัญชีถูกระงับ"}
+                {isActive ? "บัญชีพร้อมให้บริการ" : "บัญชีถูกระงับ"}
               </span>
             </div>
           </div>
 
           <div className="provider-dashboard-profile-header__summary">
             <div>
-              <span>เลขใบอนุญาต</span>
+              <span>เลขใบอนุญาต (License ID)</span>
               <strong>{displayValue(hub.licenseId)}</strong>
             </div>
 
             <div>
-              <span>เปิดให้บริการ</span>
-              <strong>{activeOperatingDays.length} วัน / สัปดาห์</strong>
+              <span>เวลาให้บริการ</span>
+              <strong>
+                {is24Hours
+                  ? "เปิด 24 ชม. ทุกวัน"
+                  : activeOperatingDays.length > 0
+                    ? `เปิด ${activeOperatingDays.length} วัน / สัปดาห์`
+                    : "ยังไม่ได้ระบุเวลา"}
+              </strong>
+            </div>
+
+            <div>
+              <span>อัปเดตข้อมูลล่าสุด</span>
+              <strong>
+                {formatThaiDateTime(hub.updatedAt || hub.createdAt)}
+              </strong>
             </div>
           </div>
         </section>
 
         <div className="provider-dashboard-layout">
+          {/* Left Sticky Sidebar */}
           <aside className="provider-dashboard-sidebar">
             <section className="provider-dashboard-profile-media">
-              <div className="provider-dashboard-image-frame">
+              <div
+                className="provider-dashboard-image-frame"
+                onClick={() => imagePreview && setLightboxImage(imagePreview)}
+                style={{ cursor: imagePreview ? "pointer" : "default" }}
+                title={imagePreview ? "คลิกเพื่อดูรูปภาพขนาดใหญ่" : ""}
+              >
                 {imagePreview ? (
-                  <img
-                    src={imagePreview}
-                    alt={hub.wellnessHubName || "สถานประกอบการ"}
-                  />
+                  <>
+                    <img
+                      src={imagePreview}
+                      alt={hub.wellnessHubName || "สถานประกอบการ"}
+                    />
+                    <div className="provider-dashboard-image-zoom-hint">
+                      <ZoomIn size={16} />
+                      <span>ขยายรูปภาพ</span>
+                    </div>
+                  </>
                 ) : (
                   <div className="provider-dashboard-image-empty">
                     <ImageIcon />
@@ -1160,8 +1762,23 @@ export default function ProviderDashboard() {
                   รูปภาพหลัก
                 </span>
               </div>
+
+              {/* Sidebar Quick Action to Public View */}
+              <div className="provider-dashboard-media-action">
+                <a
+                  href={`/wellness-hubs/${hub.licenseId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="provider-dashboard-media-link"
+                >
+                  <Eye size={15} />
+                  เปิดดูหน้าร้านจริงบนเว็บไซต์
+                  <ArrowUpRight size={15} />
+                </a>
+              </div>
             </section>
 
+            {/* Account Card */}
             <section className="provider-dashboard-account-card">
               <div className="provider-dashboard-sidebar-heading">
                 <UserRound />
@@ -1174,12 +1791,12 @@ export default function ProviderDashboard() {
 
               <dl className="provider-dashboard-account-list">
                 <div>
-                  <dt>ชื่อผู้ใช้</dt>
+                  <dt>ชื่อผู้ใช้ (Username)</dt>
                   <dd>{displayValue(hub.username)}</dd>
                 </div>
 
                 <div>
-                  <dt>สถานะ</dt>
+                  <dt>สถานะบัญชี</dt>
 
                   <dd
                     className={
@@ -1189,7 +1806,7 @@ export default function ProviderDashboard() {
                     }
                   >
                     <i />
-                    {isActive ? "กำลังใช้งาน" : "ระงับการใช้งาน"}
+                    {isActive ? "พร้อมใช้งาน (ACTIVE)" : "ระงับการใช้งาน"}
                   </dd>
                 </div>
               </dl>
@@ -1199,11 +1816,13 @@ export default function ProviderDashboard() {
               <ShieldCheck />
 
               <p>
-                ข้อมูลที่บันทึกจากหน้านี้จะถูกนำไปแสดงในหน้าสถานประกอบการสำหรับผู้ใช้งานทั่วไป
+                ข้อมูลที่บันทึกจากหน้านี้จะถูกนำไปแสดงในหน้าสถานประกอบการสำหรับผู้ใช้งานทั่วไปบนแพลตฟอร์ม
+                Chiang Mai Wellness
               </p>
             </div>
           </aside>
 
+          {/* Right Main Content */}
           <section className="provider-dashboard-main">
             <div className="provider-dashboard-main__header">
               <div className="provider-dashboard-main__heading">
@@ -1222,11 +1841,71 @@ export default function ProviderDashboard() {
                 </div>
               </div>
 
-              {!editing && <p>ตรวจสอบข้อมูลที่กำลังเผยแพร่ต่อผู้ใช้งาน</p>}
+              {!editing && (
+                <div className="provider-dashboard-view-mode-tag">
+                  <span>✓ ข้อมูลดึงจากฐานข้อมูลจริง</span>
+                </div>
+              )}
             </div>
 
             {editing ? (
+              /* ======================= EDIT MODE ======================= */
               <div className="provider-dashboard-edit">
+                {Object.keys(formErrors).filter((k) => formErrors[k]).length >
+                  0 && (
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "flex-start",
+                      gap: "12px",
+                      padding: "16px 20px",
+                      background: "#fef2f2",
+                      border: "1.5px solid #f87171",
+                      borderRadius: "12px",
+                      marginBottom: "24px",
+                      color: "#991b1b",
+                    }}
+                    role="alert"
+                  >
+                    <AlertCircle
+                      style={{
+                        width: "22px",
+                        height: "22px",
+                        flexShrink: 0,
+                        marginTop: "2px",
+                        color: "#dc2626",
+                      }}
+                    />
+                    <div>
+                      <strong
+                        style={{
+                          fontSize: "15px",
+                          fontWeight: "700",
+                          display: "block",
+                          marginBottom: "4px",
+                        }}
+                      >
+                        พบข้อผิดพลาด กรุณาตรวจสอบและแก้ไขข้อมูล:
+                      </strong>
+                      <ul
+                        style={{
+                          margin: 0,
+                          paddingLeft: "18px",
+                          fontSize: "13.5px",
+                          lineHeight: "1.6",
+                        }}
+                      >
+                        {Object.entries(formErrors)
+                          .filter(([_, msg]) => Boolean(msg))
+                          .map(([key, msg]) => (
+                            <li key={key}>{msg}</li>
+                          ))}
+                      </ul>
+                    </div>
+                  </div>
+                )}
+
+                {/* Section 1: General Info */}
                 <section className="provider-dashboard-form-section">
                   <div className="provider-dashboard-form-section__title">
                     <span>01</span>
@@ -1321,25 +2000,45 @@ export default function ProviderDashboard() {
                       )}
                     </div>
 
-                    <div className="provider-dashboard-field">
-                      <label htmlFor="certificateType">
-                        ประเภทใบรับรองศูนย์เวลเนส
-                      </label>
-
-                      <select
-                        id="certificateType"
-                        name="certificateType"
-                        value={formData.certificateType}
-                        onChange={handleInputChange}
-                      >
-                        <option value="">ยังไม่ได้ระบุใบรับรอง</option>
-
-                        {certificateOptions.map((certificate) => (
-                          <option key={certificate} value={certificate}>
-                            {certificate}
-                          </option>
+                    <div className="provider-dashboard-field provider-dashboard-field-full">
+                      <div className="provider-dashboard-cert-header">
+                        <label>ประเภทใบรับรอง / มาตรฐาน (1 ใบต่อ 1 ช่อง)</label>
+                        <button
+                          type="button"
+                          className="provider-dashboard-btn-add-cert"
+                          onClick={addCertField}
+                        >
+                          + เพิ่มใบรับรอง
+                        </button>
+                      </div>
+                      <div className="provider-dashboard-cert-list">
+                        {certificateList.map((cert, index) => (
+                          <div
+                            key={index}
+                            className="provider-dashboard-cert-row"
+                          >
+                            <input
+                              type="text"
+                              placeholder={`ระบุชื่อใบรับรอง / มาตรฐานที่ ${index + 1} (เช่น ศูนย์เวลเนสประเภทสปาเพื่อสุขภาพ)`}
+                              value={cert}
+                              maxLength={150}
+                              onChange={(e) =>
+                                handleCertChange(index, e.target.value)
+                              }
+                            />
+                            {certificateList.length > 1 && (
+                              <button
+                                type="button"
+                                className="provider-dashboard-btn-del-cert"
+                                onClick={() => removeCertField(index)}
+                                title="ลบช่องใบรับรองนี้"
+                              >
+                                ✕ ลบ
+                              </button>
+                            )}
+                          </div>
                         ))}
-                      </select>
+                      </div>
                     </div>
 
                     <div className="provider-dashboard-field">
@@ -1355,6 +2054,7 @@ export default function ProviderDashboard() {
                           id="telInformation"
                           name="telInformation"
                           type="tel"
+                          maxLength={10}
                           value={formData.telInformation}
                           onChange={handleInputChange}
                           placeholder="เช่น 0812345678"
@@ -1366,11 +2066,18 @@ export default function ProviderDashboard() {
                         />
                       </div>
 
-                      {formErrors.telInformation && (
-                        <small className="provider-dashboard-error">
-                          {formErrors.telInformation}
-                        </small>
-                      )}
+                      <div className="provider-dashboard-field-footer">
+                        {formErrors.telInformation ? (
+                          <small className="provider-dashboard-error">
+                            {formErrors.telInformation}
+                          </small>
+                        ) : (
+                          <span />
+                        )}
+                        <span className="provider-dashboard-char-count">
+                          {formData.telInformation?.length || 0}/10
+                        </span>
+                      </div>
                     </div>
 
                     <div className="provider-dashboard-field">
@@ -1385,6 +2092,7 @@ export default function ProviderDashboard() {
                           id="contactInformation"
                           name="contactInformation"
                           type="text"
+                          maxLength={255}
                           value={formData.contactInformation}
                           onChange={handleInputChange}
                           placeholder="เช่น Facebook, LINE หรือ Email"
@@ -1396,11 +2104,18 @@ export default function ProviderDashboard() {
                         />
                       </div>
 
-                      {formErrors.contactInformation && (
-                        <small className="provider-dashboard-error">
-                          {formErrors.contactInformation}
-                        </small>
-                      )}
+                      <div className="provider-dashboard-field-footer">
+                        {formErrors.contactInformation ? (
+                          <small className="provider-dashboard-error">
+                            {formErrors.contactInformation}
+                          </small>
+                        ) : (
+                          <span />
+                        )}
+                        <span className="provider-dashboard-char-count">
+                          {formData.contactInformation?.length || 0}/255
+                        </span>
+                      </div>
                     </div>
 
                     <div className="provider-dashboard-field provider-dashboard-field--full">
@@ -1412,21 +2127,41 @@ export default function ProviderDashboard() {
                         id="wellnessHubDescription"
                         name="wellnessHubDescription"
                         rows={5}
+                        maxLength={255}
                         value={formData.wellnessHubDescription}
                         onChange={handleInputChange}
-                        placeholder="กรอกรายละเอียดบริการ จุดเด่น และข้อมูลที่ต้องการแสดงต่อผู้ใช้"
+                        placeholder="กรอกรายละเอียดบริการ จุดเด่น และข้อมูลที่ต้องการแสดงต่อผู้ใช้ (สูงสุด 255 ตัวอักษร)"
+                        className={
+                          formErrors.wellnessHubDescription
+                            ? "provider-dashboard-field-error-input"
+                            : ""
+                        }
                       />
+
+                      <div className="provider-dashboard-field-footer">
+                        {formErrors.wellnessHubDescription ? (
+                          <small className="provider-dashboard-error">
+                            {formErrors.wellnessHubDescription}
+                          </small>
+                        ) : (
+                          <span />
+                        )}
+                        <span className="provider-dashboard-char-count">
+                          {formData.wellnessHubDescription?.length || 0}/255
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </section>
 
+                {/* Section 2: Location */}
                 <section className="provider-dashboard-form-section">
                   <div className="provider-dashboard-form-section__title">
                     <span>02</span>
 
                     <div>
                       <h3>สถานที่ตั้ง</h3>
-                      <p>ที่อยู่ อำเภอ Google Maps และพิกัด</p>
+                      <p>ที่อยู่ อำเภอ และลิงก์ Google Maps</p>
                     </div>
                   </div>
 
@@ -1441,6 +2176,7 @@ export default function ProviderDashboard() {
                         id="address"
                         name="address"
                         rows={4}
+                        maxLength={255}
                         value={formData.address}
                         onChange={handleInputChange}
                         placeholder="กรอกบ้านเลขที่ ถนน ตำบล อำเภอ จังหวัด และรหัสไปรษณีย์"
@@ -1451,11 +2187,18 @@ export default function ProviderDashboard() {
                         }
                       />
 
-                      {formErrors.address && (
-                        <small className="provider-dashboard-error">
-                          {formErrors.address}
-                        </small>
-                      )}
+                      <div className="provider-dashboard-field-footer">
+                        {formErrors.address ? (
+                          <small className="provider-dashboard-error">
+                            {formErrors.address}
+                          </small>
+                        ) : (
+                          <span />
+                        )}
+                        <span className="provider-dashboard-char-count">
+                          {formData.address?.length || 0}/255
+                        </span>
+                      </div>
                     </div>
 
                     <div className="provider-dashboard-field">
@@ -1538,10 +2281,10 @@ export default function ProviderDashboard() {
                           </a>
                         )}
                     </div>
-
                   </div>
                 </section>
 
+                {/* Section 3: Operating Hours */}
                 <section className="provider-dashboard-form-section">
                   <div className="provider-dashboard-form-section__title">
                     <span>03</span>
@@ -1555,31 +2298,146 @@ export default function ProviderDashboard() {
                     </div>
                   </div>
 
-                  {/* 24 Hours Toggle Banner */}
-                  <div className="provider-dashboard-24hours-toggle">
-                    <div className="provider-dashboard-24hours-info">
-                      <span className="provider-dashboard-24hours-title">
-                        <Clock3 size={18} /> เปิดให้บริการตลอด 24 ชั่วโมง (ทุกวัน)
-                      </span>
-                      <p className="provider-dashboard-24hours-desc">
-                        สำหรับสถานพยาบาล โรงพยาบาล หรือหน่วยบริการกู้ภัยฉุกเฉิน
-                      </p>
-                    </div>
-                    <label
-                      className="provider-dashboard-switch"
-                      htmlFor="provider-toggle-24hours"
+                  {/* Mode Selector Tabs */}
+                  <div className="provider-dashboard-schedule-mode-bar">
+                    <button
+                      type="button"
+                      className={`provider-dashboard-schedule-mode-btn ${scheduleMode === "same" ? "active" : ""}`}
+                      onClick={() => handleScheduleModeChange("same")}
                     >
-                      <input
-                        id="provider-toggle-24hours"
-                        type="checkbox"
-                        checked={is24Hours}
-                        onChange={(e) => handle24HoursToggle(e.target.checked)}
-                      />
-                      <span />
-                    </label>
+                      <Clock3 size={16} />
+                      <span>เปิดเวลาเดียวกัน</span>
+                      <small>กำหนดเวลาครั้งเดียว ใช้กับทุกวันที่เลือก</small>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`provider-dashboard-schedule-mode-btn ${scheduleMode === "custom" ? "active" : ""}`}
+                      onClick={() => handleScheduleModeChange("custom")}
+                    >
+                      <Calendar size={16} />
+                      <span>กำหนดแยกรายวัน</span>
+                      <small>ตั้งเวลาแยกเฉพาะแต่ละวัน</small>
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`provider-dashboard-schedule-mode-btn ${scheduleMode === "24hours" ? "active" : ""}`}
+                      onClick={() => handleScheduleModeChange("24hours")}
+                    >
+                      <Sparkles size={16} />
+                      <span>เปิดตลอด 24 ชั่วโมง</span>
+                      <small>เปิดบริการทุกวันตลอดเวลา</small>
+                    </button>
                   </div>
 
-                  {!is24Hours ? (
+                  {/* MODE 1: SAME HOURS (เปิดเวลาเดียวกัน) */}
+                  {scheduleMode === "same" && (
+                    <div className="provider-dashboard-same-hours-panel">
+                      {/* Step 1: Day Selection */}
+                      <div className="provider-dashboard-same-section">
+                        <div className="provider-dashboard-same-section-header">
+                          <label className="provider-dashboard-same-title">
+                            1. เลือกวันเปิดให้บริการ
+                          </label>
+                          <div className="provider-dashboard-same-quick-links">
+                            <button
+                              type="button"
+                              className="provider-dashboard-quick-link-btn"
+                              onClick={() => handleSameQuickPreset("weekdays")}
+                            >
+                              จันทร์ - ศุกร์
+                            </button>
+                            <span className="provider-dashboard-link-sep">•</span>
+                            <button
+                              type="button"
+                              className="provider-dashboard-quick-link-btn"
+                              onClick={() => handleSameQuickPreset("all")}
+                            >
+                              ทุกวัน (จ.-อา.)
+                            </button>
+                            <span className="provider-dashboard-link-sep">•</span>
+                            <button
+                              type="button"
+                              className="provider-dashboard-quick-link-btn"
+                              onClick={() => handleSameQuickPreset("weekends")}
+                            >
+                              เสาร์ - อาทิตย์
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="provider-dashboard-day-pills">
+                          {DAYS.map((day) => {
+                            const isActive = Boolean(operatingHours[day.key]?.active);
+                            return (
+                              <button
+                                key={day.key}
+                                type="button"
+                                className={`provider-dashboard-day-pill ${isActive ? "provider-dashboard-day-pill--active" : ""}`}
+                                onClick={() => handleSameDayToggle(day.key)}
+                                title={isActive ? `คลิกเพื่อปิด ${day.label}` : `คลิกเพื่อเปิด ${day.label}`}
+                              >
+                                <span className="provider-dashboard-day-pill-icon">
+                                  {isActive ? <Check size={14} /> : "+"}
+                                </span>
+                                <span className="provider-dashboard-day-pill-text">{day.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Step 2: Time Selection */}
+                      <div className="provider-dashboard-same-section">
+                        <label className="provider-dashboard-same-title">
+                          2. กำหนดเวลาเปิด – ปิดทำการ
+                        </label>
+
+                        <div className="provider-dashboard-same-time-box">
+                          <div className="provider-dashboard-same-time-field">
+                            <label>เวลาเปิด</label>
+                            <input
+                              type="time"
+                              value={sameOpenTime}
+                              onChange={(e) => handleSameTimeChange("open", e.target.value)}
+                            />
+                          </div>
+
+                          <span className="provider-dashboard-same-time-arrow">ถึง</span>
+
+                          <div className="provider-dashboard-same-time-field">
+                            <label>เวลาปิด</label>
+                            <input
+                              type="time"
+                              value={sameCloseTime}
+                              onChange={(e) => handleSameTimeChange("close", e.target.value)}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Live Summary */}
+                      <div className="provider-dashboard-same-summary">
+                        <Clock3 size={16} />
+                        <span>
+                          สรุปเวลาทำการ:{" "}
+                          <strong>
+                            {DAYS.filter((d) => operatingHours[d.key]?.active)
+                              .map((d) => d.label.replace("วัน", ""))
+                              .join(", ") || "ยังไม่ได้เลือกวัน"}
+                          </strong>{" "}
+                          เวลา{" "}
+                          <strong>
+                            {sameOpenTime || "—"} – {sameCloseTime || "—"} น.
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* MODE 2: CUSTOM PER DAY (กำหนดแยกรายวัน) */}
+                  {scheduleMode === "custom" && (
                     <div className="provider-dashboard-hours">
                       <div className="provider-dashboard-hours__header">
                         <span>วัน</span>
@@ -1641,7 +2499,10 @@ export default function ProviderDashboard() {
                         );
                       })}
                     </div>
-                  ) : (
+                  )}
+
+                  {/* MODE 3: 24 HOURS (เปิดตลอด 24 ชั่วโมง) */}
+                  {scheduleMode === "24hours" && (
                     <div className="provider-dashboard-24hours-badge">
                       <span>
                         ✓ เปิดให้บริการตลอด 24 ชั่วโมงทุกวัน (จันทร์ - อาทิตย์)
@@ -1656,6 +2517,7 @@ export default function ProviderDashboard() {
                   )}
                 </section>
 
+                {/* Section 4: Main Image */}
                 <section className="provider-dashboard-form-section">
                   <div className="provider-dashboard-form-section__title">
                     <span>04</span>
@@ -1687,7 +2549,7 @@ export default function ProviderDashboard() {
                         <h4>ภาพหน้าปกสถานประกอบการ</h4>
 
                         <p>
-                          แนะนำภาพแนวนอน JPG, PNG หรือ WEBP ขนาดไม่เกิน 5 MB
+                          แนะนำภาพแนวนอน .png, .jpg, .jpeg ขนาดไม่เกิน 20 MB
                         </p>
                       </div>
 
@@ -1698,7 +2560,7 @@ export default function ProviderDashboard() {
 
                         <input
                           type="file"
-                          accept="image/jpeg,image/png,image/webp"
+                          accept=".png,.jpg,.jpeg,image/png,image/jpeg"
                           onChange={handleImageChange}
                           hidden
                         />
@@ -1730,20 +2592,21 @@ export default function ProviderDashboard() {
                   </div>
                 </section>
 
+                {/* Section 5: Gallery Images */}
                 <section className="provider-dashboard-form-section">
                   <div className="provider-dashboard-form-section__title">
                     <span>05</span>
 
                     <div>
                       <h3>ภาพภายในสถานประกอบการ</h3>
-                      <p>รูปภาพภายในสถานประกอบการ (แกลเลอรี)</p>
+                      <p>รูปภาพบรรยากาศและบริการภายในสถานประกอบการ (แกลเลอรี)</p>
                     </div>
                   </div>
 
                   <div className="provider-dashboard-gallery-editor">
                     <div className="provider-dashboard-gallery-preview">
                       {Array.isArray(formData.wellnessHubGallery) &&
-                        formData.wellnessHubGallery.length > 0 ? (
+                      formData.wellnessHubGallery.length > 0 ? (
                         <div className="provider-dashboard-gallery-grid">
                           {formData.wellnessHubGallery.map((src, idx) => (
                             <div
@@ -1758,6 +2621,7 @@ export default function ProviderDashboard() {
                                 type="button"
                                 className="provider-dashboard-gallery-remove"
                                 onClick={() => removeGalleryImage(idx)}
+                                title="ลบรูปภาพนี้"
                               >
                                 <Trash2 />
                               </button>
@@ -1768,7 +2632,7 @@ export default function ProviderDashboard() {
                         <div className="provider-dashboard-image-empty">
                           <ImageIcon />
                           <strong>ยังไม่มีรูปภาพภายใน</strong>
-                          <span>เพิ่มรูปภาพได้จากปุ่มอัปโหลด</span>
+                          <span>เพิ่มรูปภาพได้จากปุ่มอัปโหลดด้านล่าง</span>
                         </div>
                       )}
                     </div>
@@ -1776,7 +2640,7 @@ export default function ProviderDashboard() {
                     <div className="provider-dashboard-gallery-actions">
                       <div>
                         <h4>อัปโหลดภาพภายใน</h4>
-                        <p>รองรับ JPG, PNG, WEBP ขนาดไม่เกิน 5 MB ต่อรูป</p>
+                        <p>รองรับ .png, .jpg, .jpeg ขนาดไม่เกิน 20 MB ต่อรูป</p>
                       </div>
 
                       <label className="provider-dashboard-upload">
@@ -1784,7 +2648,7 @@ export default function ProviderDashboard() {
                         เลือก/เพิ่มรูปภาพ
                         <input
                           type="file"
-                          accept="image/jpeg,image/png,image/webp"
+                          accept=".png,.jpg,.jpeg,image/png,image/jpeg"
                           multiple
                           onChange={handleGalleryChange}
                           hidden
@@ -1799,16 +2663,102 @@ export default function ProviderDashboard() {
                     </div>
                   </div>
                 </section>
+
+                {/* Section 6: Account & Security */}
+                <section className="provider-dashboard-form-section">
+                  <div className="provider-dashboard-form-section__title">
+                    <span>06</span>
+
+                    <div>
+                      <h3>บัญชีผู้ใช้งานและความปลอดภัย</h3>
+                      <p>
+                        แก้ไขชื่อผู้ใช้และเปลี่ยนรหัสผ่านสำหรับเข้าสู่ระบบสถานประกอบการ
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="provider-dashboard-grid-2">
+                    <div className="provider-dashboard-field">
+                      <label htmlFor="username">
+                        ชื่อผู้ใช้งาน (Username)
+                      </label>
+
+                      <div className="provider-dashboard-input-icon">
+                        <UserRound />
+
+                        <input
+                          id="username"
+                          name="username"
+                          type="text"
+                          value={formData.username}
+                          onChange={handleInputChange}
+                          placeholder="ระบุชื่อผู้ใช้งาน (4–20 ตัวอักษร)"
+                          maxLength={20}
+                          className={
+                            formErrors.username
+                              ? "provider-dashboard-field-error-input"
+                              : ""
+                          }
+                        />
+                      </div>
+
+                      {formErrors.username ? (
+                        <small className="provider-dashboard-error">
+                          {formErrors.username}
+                        </small>
+                      ) : (
+                        <small>
+                          ใช้สำหรับเข้าสู่ระบบ (4–20 ตัวอักษร ไม่มีช่องว่าง)
+                        </small>
+                      )}
+                    </div>
+
+                    <div className="provider-dashboard-field">
+                      <label>รหัสผ่านเข้าสู่ระบบ (Password)</label>
+
+                      <div className="provider-dashboard-password-display-box">
+                        <div className="provider-dashboard-password-display-content">
+                          <Lock size={16} />
+                          <span className="provider-dashboard-password-text">
+                            {showCurrentPassword
+                              ? (hub.password || provider?.password || "••••••••")
+                              : "••••••••••••"}
+                          </span>
+                          <button
+                            type="button"
+                            className="provider-dashboard-password-toggle-btn"
+                            onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                            title={showCurrentPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+                          >
+                            {showCurrentPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="provider-dashboard-change-pwd-btn"
+                          onClick={handleOpenPasswordModal}
+                        >
+                          <KeyRound size={15} />
+                          <span>เปลี่ยนรหัสผ่าน</span>
+                        </button>
+                      </div>
+                      <small>คลิกปุ่ม "เปลี่ยนรหัสผ่าน" เพื่อตั้งรหัสผ่านใหม่ (ความยาว 8 ตัวอักษรเท่านั้น)</small>
+                    </div>
+                  </div>
+                </section>
               </div>
             ) : (
+              /* ======================= VIEW MODE ======================= */
               <div className="provider-dashboard-view">
+                {/* View Section 1: General Info */}
                 <section className="provider-dashboard-view-section">
                   <div className="provider-dashboard-view-section__heading">
                     <Building2 />
 
                     <div>
                       <h3>ข้อมูลทั่วไป</h3>
-                      <p>ข้อมูลธุรกิจและช่องทางติดต่อ</p>
+                      <p>ข้อมูลธุรกิจ ใบรับรอง และช่องทางติดต่อ</p>
                     </div>
                   </div>
 
@@ -1819,44 +2769,72 @@ export default function ProviderDashboard() {
                     </div>
 
                     <div className="provider-dashboard-info-row">
-                      <span>ประเภทใบรับรอง</span>
-                      <strong>
-                        {displayValue(
-                          normalizeCertificate(hub.certificateType),
+                      <span>ประเภทใบรับรอง / มาตรฐาน</span>
+                      <div className="provider-dashboard-cert-view-list">
+                        {normalizeCertificateList(hub.certificateType).length >
+                        0 ? (
+                          normalizeCertificateList(hub.certificateType).map(
+                            (cert, index) => (
+                              <div
+                                key={index}
+                                className="provider-dashboard-cert-view-item"
+                              >
+                                <ShieldCheck size={14} />
+                                <span>{cert}</span>
+                              </div>
+                            ),
+                          )
+                        ) : (
+                          <strong className="provider-dashboard-empty-dash">
+                            -
+                          </strong>
                         )}
-                      </strong>
+                      </div>
                     </div>
 
                     <div className="provider-dashboard-info-row">
-                      <span>เบอร์โทรศัพท์</span>
+                      <span>เบอร์โทรศัพท์ติดต่อ</span>
                       <strong>
-                        {displayValue(
-                          hub.telInformation || hub.tellInformation,
+                        {hub.telInformation || hub.tellInformation ? (
+                          <a
+                            href={`tel:${hub.telInformation || hub.tellInformation}`}
+                            className="provider-dashboard-tel-link"
+                          >
+                            <Phone size={14} />
+                            {displayValue(
+                              hub.telInformation || hub.tellInformation,
+                            )}
+                          </a>
+                        ) : (
+                          "-"
                         )}
                       </strong>
                     </div>
 
                     <div className="provider-dashboard-info-row">
                       <span>ช่องทางติดต่อเพิ่มเติม</span>
-                      <strong>{displayValue(hub.contactInformation)}</strong>
+                      <strong>
+                        {displayValue(hub.contactInformation)}
+                      </strong>
                     </div>
 
                     <div className="provider-dashboard-info-row provider-dashboard-info-row--description">
-                      <span>รายละเอียด</span>
-                      <strong>
+                      <span>รายละเอียดสถานประกอบการ</span>
+                      <strong style={{ whiteSpace: "pre-line" }}>
                         {displayValue(hub.wellnessHubDescription)}
                       </strong>
                     </div>
                   </div>
                 </section>
 
+                {/* View Section 2: Location */}
                 <section className="provider-dashboard-view-section">
                   <div className="provider-dashboard-view-section__heading">
                     <MapPin />
 
                     <div>
                       <h3>สถานที่ตั้ง</h3>
-                      <p>ที่อยู่และตำแหน่งบนแผนที่</p>
+                      <p>ที่อยู่ อำเภอ และตำแหน่งบนแผนที่</p>
                     </div>
                   </div>
 
@@ -1869,7 +2847,7 @@ export default function ProviderDashboard() {
 
                     <div className="provider-dashboard-location-meta">
                       <div>
-                        <span>อำเภอ</span>
+                        <span>อำเภอที่ตั้ง</span>
                         <strong>{displayValue(districtName)}</strong>
                       </div>
                     </div>
@@ -1889,62 +2867,87 @@ export default function ProviderDashboard() {
                   </div>
                 </section>
 
+                {/* View Section 3: Operating Hours */}
                 <section className="provider-dashboard-view-section">
                   <div className="provider-dashboard-view-section__heading">
                     <Clock3 />
 
                     <div>
                       <h3>วันและเวลาให้บริการ</h3>
-                      <p>เวลาที่แสดงต่อผู้ใช้งาน</p>
+                      <p>เวลาเปิดให้บริการที่แสดงต่อผู้ใช้งานบนระบบ</p>
                     </div>
                   </div>
 
                   {checkIs24Hours(operatingHours) ? (
                     <div className="provider-dashboard-24hours-badge">
-                      <span>✓ เปิดให้บริการตลอด 24 ชั่วโมงทุกวัน</span>
+                      <span>
+                        ✓ เปิดให้บริการตลอด 24 ชั่วโมงทุกวัน (จันทร์ - อาทิตย์)
+                      </span>
                     </div>
-                  ) : activeOperatingDays.length > 0 ? (
-                    <div className="provider-dashboard-hours-display">
-                      {activeOperatingDays.map((day) => {
+                  ) : (
+                    <div className="provider-dashboard-hours-table">
+                      {DAYS.map((day) => {
                         const detail = operatingHours[day.key];
+                        const isOpen = detail && Boolean(detail.active);
 
                         return (
-                          <div key={day.key}>
-                            <strong>{day.label}</strong>
-
-                            <span>
-                              {displayValue(detail.open)}
-                              {" – "}
-                              {displayValue(detail.close)}
-                              {" น."}
+                          <div
+                            key={day.key}
+                            className={`provider-dashboard-hours-item ${isOpen ? "provider-dashboard-hours-item--open" : "provider-dashboard-hours-item--closed"}`}
+                          >
+                            <span className="provider-dashboard-hours-day">
+                              {day.label}
+                            </span>
+                            <span className="provider-dashboard-hours-status">
+                              {isOpen ? (
+                                <span className="provider-dashboard-status-tag provider-dashboard-status-tag--open">
+                                  เปิดบริการ
+                                </span>
+                              ) : (
+                                <span className="provider-dashboard-status-tag provider-dashboard-status-tag--closed">
+                                  ปิดทำการ
+                                </span>
+                              )}
+                            </span>
+                            <span className="provider-dashboard-hours-time">
+                              {isOpen
+                                ? `${displayValue(detail.open)} – ${displayValue(detail.close)} น.`
+                                : "—"}
                             </span>
                           </div>
                         );
                       })}
                     </div>
-                  ) : (
-                    <div className="provider-dashboard-empty-value">
-                      ยังไม่ได้กำหนดเวลาให้บริการ
-                    </div>
                   )}
                 </section>
 
+                {/* View Section 4: Main Cover Image */}
                 <section className="provider-dashboard-view-section">
                   <div className="provider-dashboard-view-section__heading">
                     <ImageIcon />
 
                     <div>
-                      <h3>รูปภาพสถานประกอบการ</h3>
-                      <p>ภาพหลักที่กำลังเผยแพร่</p>
+                      <h3>รูปภาพหน้าปกสถานประกอบการ</h3>
+                      <p>ภาพหลักที่กำลังเผยแพร่บนระบบ</p>
                     </div>
                   </div>
 
                   <div className="provider-dashboard-view-image">
                     {imagePreview ? (
-                      <img
-                        src={imagePreview}
-                        alt={hub?.wellnessHubName || "สถานประกอบการ"}
-                      />
+                      <div
+                        className="provider-dashboard-view-image-frame"
+                        onClick={() => setLightboxImage(imagePreview)}
+                        title="คลิกเพื่อดูรูปภาพขนาดใหญ่"
+                      >
+                        <img
+                          src={imagePreview}
+                          alt={hub?.wellnessHubName || "สถานประกอบการ"}
+                        />
+                        <div className="provider-dashboard-image-zoom-hint">
+                          <ZoomIn size={16} />
+                          <span>ขยายรูปภาพ</span>
+                        </div>
+                      </div>
                     ) : (
                       <div className="provider-dashboard-image-empty">
                         <ImageIcon />
@@ -1954,6 +2957,7 @@ export default function ProviderDashboard() {
                   </div>
                 </section>
 
+                {/* View Section 5: Gallery */}
                 <section className="provider-dashboard-view-section">
                   <div className="provider-dashboard-view-section__heading">
                     <ImageIcon />
@@ -1971,17 +2975,25 @@ export default function ProviderDashboard() {
                   </div>
 
                   {Array.isArray(formData.wellnessHubGallery) &&
-                    formData.wellnessHubGallery.length > 0 ? (
+                  formData.wellnessHubGallery.length > 0 ? (
                     <div className="provider-dashboard-gallery-grid">
                       {formData.wellnessHubGallery.map((src, idx) => (
                         <div
                           className="provider-dashboard-gallery-item"
                           key={idx}
+                          onClick={() =>
+                            setLightboxImage(normalizeImageSource(src))
+                          }
+                          title="คลิกเพื่อดูรูปภาพขนาดใหญ่"
+                          style={{ cursor: "pointer" }}
                         >
                           <img
                             src={normalizeImageSource(src)}
                             alt={`Gallery ${idx + 1}`}
                           />
+                          <div className="provider-dashboard-gallery-zoom-overlay">
+                            <ZoomIn size={18} />
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1991,12 +3003,65 @@ export default function ProviderDashboard() {
                     </div>
                   )}
                 </section>
+
+                {/* View Section 6: Account & Security */}
+                <section className="provider-dashboard-view-section">
+                  <div className="provider-dashboard-view-section__heading">
+                    <UserRound />
+
+                    <div>
+                      <h3>บัญชีผู้ใช้งานและความปลอดภัย</h3>
+                      <p>ข้อมูลสำหรับใช้เข้าสู่ระบบจัดการสถานประกอบการ</p>
+                    </div>
+                  </div>
+
+                  <div className="provider-dashboard-info-list">
+                    <div className="provider-dashboard-info-row">
+                      <span>ชื่อผู้ใช้งาน (Username)</span>
+                      <strong>
+                        {displayValue(hub.username || provider?.username)}
+                      </strong>
+                    </div>
+
+                    <div className="provider-dashboard-info-row">
+                      <span>รหัสผ่าน (Password)</span>
+                      <div className="provider-dashboard-view-password-cell">
+                        <div className="provider-dashboard-view-password-masked">
+                          <Lock size={16} />
+                          <span className="provider-dashboard-password-text">
+                            {showCurrentPassword
+                              ? (hub.password || provider?.password || "••••••••")
+                              : "••••••••••••"}
+                          </span>
+                          <button
+                            type="button"
+                            className="provider-dashboard-password-toggle-btn"
+                            onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                            title={showCurrentPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+                          >
+                            {showCurrentPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="provider-dashboard-change-pwd-btn"
+                          onClick={handleOpenPasswordModal}
+                        >
+                          <KeyRound size={14} />
+                          เปลี่ยนรหัสผ่าน
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </section>
               </div>
             )}
           </section>
         </div>
       </div>
 
+      {/* Confirmation Save Modal */}
       {showConfirmModal && (
         <div
           className="provider-dashboard-modal-overlay"
@@ -2011,7 +3076,7 @@ export default function ProviderDashboard() {
             <h2>ยืนยันการบันทึกข้อมูล?</h2>
 
             <p>
-              ข้อมูลที่แก้ไขจะถูกนำไปแสดงในหน้าสถานประกอบการ
+              ข้อมูลที่แก้ไขจะถูกนำไปแสดงในหน้าสถานประกอบการบนระบบ
               กรุณาตรวจสอบความถูกต้องก่อนยืนยัน
             </p>
 
@@ -2047,6 +3112,187 @@ export default function ProviderDashboard() {
           </div>
         </div>
       )}
+
+      {/* Image Lightbox Modal */}
+      {lightboxImage && (
+        <div
+          className="provider-dashboard-lightbox-overlay"
+          onClick={() => setLightboxImage(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="provider-dashboard-lightbox-content"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="provider-dashboard-lightbox-close"
+              onClick={() => setLightboxImage(null)}
+              aria-label="ปิดรูปภาพ"
+            >
+              <X size={22} />
+            </button>
+            <img src={lightboxImage} alt="รูปภาพขนาดใหญ่" />
+          </div>
+        </div>
+      )}
+
+      {/* Change Password Modal */}
+      {showPasswordModal && (
+        <div
+          className="provider-dashboard-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="provider-dashboard-modal provider-dashboard-password-modal">
+            <div className="provider-dashboard-modal__icon provider-dashboard-modal__icon--security">
+              <KeyRound />
+            </div>
+
+            <h2>เปลี่ยนรหัสผ่านเข้าสู่ระบบ</h2>
+            <p>กำหนดรหัสผ่านใหม่สำหรับบัญชีผู้ประกอบการ (ความยาว 8 ตัวอักษรเท่านั้น)</p>
+
+            <form onSubmit={handleChangePasswordSubmit} className="provider-dashboard-pwd-modal-form">
+              {passwordModalErrors.submit && (
+                <div className="provider-dashboard-pwd-modal-alert">
+                  <AlertCircle size={16} />
+                  <span>{passwordModalErrors.submit}</span>
+                </div>
+              )}
+
+              <div className="provider-dashboard-field">
+                <label htmlFor="modalNewPassword">
+                  รหัสผ่านใหม่ (New Password) <em>*</em>
+                </label>
+                <div className="provider-dashboard-input-icon">
+                  <Lock />
+                  <input
+                    id="modalNewPassword"
+                    name="newPassword"
+                    type={showNewPassword ? "text" : "password"}
+                    value={passwordModalData.newPassword}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPasswordModalData((prev) => ({
+                        ...prev,
+                        newPassword: val,
+                      }));
+                      setPasswordModalErrors((prev) => ({
+                        ...prev,
+                        newPassword: "",
+                        submit: "",
+                      }));
+                    }}
+                    placeholder="ระบุรหัสผ่านใหม่ (ความยาว 8 ตัวอักษร)"
+                    maxLength={8}
+                    disabled={passwordModalSubmitting}
+                    className={
+                      passwordModalErrors.newPassword
+                        ? "provider-dashboard-field-error-input"
+                        : ""
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="provider-dashboard-password-toggle"
+                    onClick={() => setShowNewPassword(!showNewPassword)}
+                    title={showNewPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+                  >
+                    {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+                {passwordModalErrors.newPassword ? (
+                  <small className="provider-dashboard-error">
+                    {passwordModalErrors.newPassword}
+                  </small>
+                ) : (
+                  <small>ความยาว 8 ตัวอักษรเท่านั้น ไม่มีช่องว่าง</small>
+                )}
+              </div>
+
+              <div className="provider-dashboard-field">
+                <label htmlFor="modalConfirmPassword">
+                  ยืนยันรหัสผ่านใหม่อีกครั้ง (Confirm Password) <em>*</em>
+                </label>
+                <div className="provider-dashboard-input-icon">
+                  <ShieldCheck />
+                  <input
+                    id="modalConfirmPassword"
+                    name="confirmPassword"
+                    type={showConfirmNewPassword ? "text" : "password"}
+                    value={passwordModalData.confirmPassword}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPasswordModalData((prev) => ({
+                        ...prev,
+                        confirmPassword: val,
+                      }));
+                      setPasswordModalErrors((prev) => ({
+                        ...prev,
+                        confirmPassword: "",
+                        submit: "",
+                      }));
+                    }}
+                    placeholder="กรอกรหัสผ่านใหม่อีกครั้งให้ตรงกัน"
+                    maxLength={8}
+                    disabled={passwordModalSubmitting}
+                    className={
+                      passwordModalErrors.confirmPassword
+                        ? "provider-dashboard-field-error-input"
+                        : ""
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="provider-dashboard-password-toggle"
+                    onClick={() => setShowConfirmNewPassword(!showConfirmNewPassword)}
+                    title={showConfirmNewPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
+                  >
+                    {showConfirmNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+                {passwordModalErrors.confirmPassword ? (
+                  <small className="provider-dashboard-error">
+                    {passwordModalErrors.confirmPassword}
+                  </small>
+                ) : (
+                  <small>กรอกรหัสผ่านซ้ำอีกครั้งเพื่อยืนยันความถูกต้อง</small>
+                )}
+              </div>
+
+              <div className="provider-dashboard-modal__actions">
+                <button
+                  type="button"
+                  className="provider-dashboard-button provider-dashboard-button--secondary"
+                  onClick={handleClosePasswordModal}
+                  disabled={passwordModalSubmitting}
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  className="provider-dashboard-button provider-dashboard-button--primary"
+                  disabled={passwordModalSubmitting}
+                >
+                  {passwordModalSubmitting ? (
+                    <>
+                      <LoaderCircle className="provider-dashboard-small-spinner" />
+                      กำลังบันทึก...
+                    </>
+                  ) : (
+                    <>
+                      <Save size={16} />
+                      บันทึกรหัสผ่านใหม่
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
+

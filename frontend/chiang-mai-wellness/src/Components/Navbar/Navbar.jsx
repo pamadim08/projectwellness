@@ -2,40 +2,18 @@
 import React, { useState, useEffect } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-  faRightToBracket,
-  faBuildingColumns,
-  faHeartPulse,
-} from "@fortawesome/free-solid-svg-icons";
+import { faRightToBracket } from "@fortawesome/free-solid-svg-icons";
 import "./Navbar.css";
 
-// 🌟 รายชื่อโลโก้หน่วยงานจำลอง (Mockup) - สามารถนำรูปจริงมาใส่ใน logoUrl ได้ภายหลัง
-const PARTNER_ORGANIZATIONS = [
-  {
-    id: "org-1",
-    name: "สำนักงานสาธารณสุขจังหวัดเชียงใหม่ (สสจ.)",
-    shortName: "LOGO 1",
-    subText: "โลโก้หน่วยงานจำลอง 1",
-    logoUrl: "", // ใส่ URL หรือ path รูปภาพจริงที่นี่
-    badgeColor: "#10b981",
-  },
-  {
-    id: "org-2",
-    name: "จังหวัดเชียงใหม่",
-    shortName: "LOGO 2",
-    subText: "โลโก้หน่วยงานจำลอง 2",
-    logoUrl: "",
-    badgeColor: "#3b82f6",
-  },
-  {
-    id: "org-3",
-    name: "กรมการแพทย์แผนไทยและการแพทย์ทางเลือก / ภาคีเครือข่าย",
-    shortName: "LOGO 3",
-    subText: "โลโก้หน่วยงานจำลอง 3",
-    logoUrl: "",
-    badgeColor: "#f59e0b",
-  },
-];
+// 🌟 นำเข้ารูปภาพโลโก้จากโฟลเดอร์ logo
+import cmuLogo from "../../assets/logo/cmulogo.jpg";
+import itLogo from "../../assets/logo/it.jpg";
+import mophLogo from "../../assets/logo/moph.jpg";
+import ctrdLogo from "../../assets/logo/ctrd.jpg";
+import cbtLogo from "../../assets/logo/cbt.jpg";
+
+// 🌟 โลโก้หลัก Chiang Mai Wellness Route จากโฟลเดอร์ uploads
+const MAIN_LOGO_URL = "http://localhost:8080/uploads/logo/เชียงใหม่ เส้นทางแห่งสุขภาพ.png";
 
 function Navbar() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -76,8 +54,12 @@ function Navbar() {
       label: "บทความสุขภาพ",
     },
     {
+      path: "/request-wellness-hub-account",
+      label: "ยื่นคำขอ",
+    },
+    {
       path: "/track-status",
-      label: "ติดตามสถานะคำขอ",
+      label: "ติดตามสถานะ",
     },
   ];
 
@@ -91,11 +73,34 @@ function Navbar() {
 
   return (
     <header className={`navbar ${isScrolled ? "navbar--scrolled" : ""}`}>
-      {/* 🌿 เส้นไล่เฉดสีเวลเนส + สีทองล้านนา */}
+      {/* 🌿 1. แถบโลโก้หน่วยงานร่วมพัฒนาด้านบนสุด จัดกึ่งกลาง */}
+      <div className="navbar__topbar">
+        <div className="navbar__topbar-container">
+          <div className="navbar__topbar-logos">
+            <div className="navbar__partner-item" title="มหาวิทยาลัยเชียงใหม่ (CMU)">
+              <img src={cmuLogo} alt="CMU Logo" />
+            </div>
+            <div className="navbar__partner-item" title="สำนักบริการเทคโนโลยีสารสนเทศ (IT CMU)">
+              <img src={itLogo} alt="IT Logo" />
+            </div>
+            <div className="navbar__partner-item" title="กระทรวงสาธารณสุข (MOPH)">
+              <img src={mophLogo} alt="MOPH Logo" />
+            </div>
+            <div className="navbar__partner-item" title="ศูนย์วิจัยและพัฒนาการท่องเที่ยว (CTRD)">
+              <img src={ctrdLogo} alt="CTRD Logo" />
+            </div>
+            <div className="navbar__partner-item" title="การท่องเที่ยวโดยชุมชน (CBT Chiang Mai)">
+              <img src={cbtLogo} alt="CBT Logo" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 🌿 เส้น Accent สีเวลเนสไล่เฉด */}
       <div className="navbar__top-accent" />
 
       <div className="navbar__container">
-        {/* 🌟 1. ส่วนแบรนด์ (โลโก้จำลองแบบไอคอน) และโลโก้หน่วยงาน */}
+        {/* 🌟 2. ส่วนแบรนด์ CHIANG MAI WELLNESS */}
         <div className="navbar__identity">
           <Link
             to="/"
@@ -103,11 +108,17 @@ function Navbar() {
             onClick={closeMenu}
             aria-label="หน้าแรก Chiang Mai Wellness Route"
           >
-            {/* โลโก้ใหญ่แบบจำลองใช้ไอคอนเวลเนส */}
             <div className="navbar__brand-logo-wrap">
-              <FontAwesomeIcon
-                icon={faHeartPulse}
-                className="navbar__brand-icon"
+              <img
+                src={MAIN_LOGO_URL}
+                alt="Chiang Mai Wellness Route"
+                className="navbar__brand-logo-img"
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                  if (e.currentTarget.parentElement) {
+                    e.currentTarget.parentElement.innerHTML = '<span class="navbar__brand-icon">🌿</span>';
+                  }
+                }}
               />
             </div>
 
@@ -121,81 +132,13 @@ function Navbar() {
               </span>
             </div>
           </Link>
-
-          {/* เส้นคั่นแยกแบรนด์กับโลโก้หน่วยงาน */}
-          <div className="navbar__divider" />
-
-          {/* รายการโลโก้หน่วยงานภาคีเครือข่าย */}
-          <div
-            className="navbar__partners"
-            aria-label="หน่วยงานภาคีเครือข่ายร่วมพัฒนา"
-          >
-            <span className="navbar__partners-label">
-              <FontAwesomeIcon
-                icon={faBuildingColumns}
-                className="navbar__partners-icon"
-              />
-              ภาคีเครือข่าย:
-            </span>
-
-            <div className="navbar__partner-list">
-              {PARTNER_ORGANIZATIONS.map((org) => (
-                <div
-                  key={org.id}
-                  className="navbar__partner-item"
-                  tabIndex={0}
-                  role="img"
-                  aria-label={org.name}
-                >
-                  {org.logoUrl ? (
-                    <img
-                      src={org.logoUrl}
-                      alt={org.name}
-                      className="navbar__partner-img"
-                    />
-                  ) : (
-                    <div
-                      className="navbar__partner-badge"
-                      style={{ "--badge-accent": org.badgeColor }}
-                    >
-                      <span>{org.shortName}</span>
-                    </div>
-                  )}
-
-                  {/* Tooltip รายละเอียดหน่วยงาน */}
-                  <div className="navbar__partner-tooltip">
-                    <strong className="navbar__partner-tooltip-name">
-                      {org.name}
-                    </strong>
-                    <span className="navbar__partner-tooltip-sub">
-                      {org.subText}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
 
-        {/* 🌟 2. เมนูนำทาง (Desktop Nav สะอาดตา ไม่มีไอคอนรก) */}
+        {/* 🌟 3. เมนูนำทาง (Desktop Nav แถวเดียว สวยงาม สะอาดตา) */}
         <nav
           className={`navbar__nav ${isMenuOpen ? "navbar__nav--open" : ""}`}
           aria-label="เมนูหลัก"
         >
-          {/* ส่วนแสดงหน่วยงานเฉพาะบนจอมือถือ */}
-          <div className="navbar__mobile-partners">
-            <span className="navbar__mobile-partners-title">
-              หน่วยงานภาคีเครือข่าย
-            </span>
-            <div className="navbar__mobile-partner-chips">
-              {PARTNER_ORGANIZATIONS.map((org) => (
-                <span key={org.id} className="navbar__mobile-partner-chip">
-                  {org.name}
-                </span>
-              ))}
-            </div>
-          </div>
-
           <div className="navbar__menu-links">
             {menuItems.map((item) => (
               <NavLink
@@ -231,8 +174,9 @@ function Navbar() {
         {/* 🌟 3. ปุ่ม Hamburger Toggle (สำหรับ Mobile / Tablet) */}
         <button
           type="button"
-          className={`navbar__toggle-btn ${isMenuOpen ? "navbar__toggle-btn--active" : ""
-            }`}
+          className={`navbar__toggle-btn ${
+            isMenuOpen ? "navbar__toggle-btn--active" : ""
+          }`}
           aria-label={isMenuOpen ? "ปิดเมนู" : "เปิดเมนู"}
           aria-expanded={isMenuOpen}
           onClick={toggleMenu}

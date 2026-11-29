@@ -1,5 +1,6 @@
 import React, { useEffect } from "react";
 import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
+import axios from "axios";
 
 import "leaflet/dist/leaflet.css";
 import "leaflet-routing-machine/dist/leaflet-routing-machine.css";
@@ -31,28 +32,132 @@ import ArticleList from "./pages/ArticleList/ArticleList";
 import LoginWellnessHub from "./pages/LoginWellnessHub/LoginWellnessHub";
 import ProviderDashboard from "./pages/ProviderDashboard/ProviderDashboard";
 import ArticleDetail from "./pages/ArticleDetail/ArticleDetail";
+import SessionTimeoutManager from "./Components/SessionTimeout/SessionTimeoutManager";
+
+// ส่ง Session Cookie อัตโนมัติไปกับทุก Request
+axios.defaults.withCredentials = true;
+
+// ป้องกันการ Register Interceptor ซ้ำ
+let isInterceptorRegistered = false;
+
+if (!isInterceptorRegistered) {
+  isInterceptorRegistered = true;
+
+  // Interceptor ดักจับกรณี API ตอบ 401 Unauthorized สำหรับฝั่ง Admin และ สถานประกอบการเท่านั้น (ฝั่งผู้ใช้ไม่ต้อง)
+  axios.interceptors.response.use(
+    (response) => response,
+    (error) => {
+      if (error.response && error.response.status === 401) {
+        const adminPrefixes = [
+          "/dashboard",
+          "/listWellnesshub",
+          "/add-wellness",
+          "/listMainRoute",
+          "/createMainRoute",
+          "/editMainRoute",
+          "/listOfficialArticle",
+          "/createOfficialArticle",
+          "/editOfficialArticle",
+          "/listAccountRequest",
+          "/account-requests",
+        ];
+
+        const providerPrefixes = [
+          "/provider/dashboard",
+        ];
+
+        const currentPath = window.location.pathname;
+        const isAdminPath = adminPrefixes.some((path) =>
+          currentPath.toLowerCase().startsWith(path.toLowerCase())
+        );
+        const isProviderPath = providerPrefixes.some((path) =>
+          currentPath.toLowerCase().startsWith(path.toLowerCase())
+        );
+
+        // จัดการกรณีหลุดเซสชันเฉพาะฝั่งแอดมิน
+        if (isAdminPath) {
+          localStorage.removeItem("adminUser");
+          localStorage.removeItem("adminName");
+          localStorage.removeItem("username");
+          localStorage.removeItem("role");
+          localStorage.removeItem("token");
+
+          sessionStorage.setItem(
+            "session_timeout_message",
+            "เซสชันหมดอายุเนื่องจากไม่มีการใช้งาน กรุณาเข้าสู่ระบบใหม่อีกครั้ง"
+          );
+
+          if (!currentPath.toLowerCase().startsWith("/login")) {
+            window.location.href = "/login";
+          }
+        } else if (isProviderPath) {
+          // จัดการกรณีหลุดเซสชันเฉพาะฝั่งสถานประกอบการ
+          localStorage.removeItem("wellnessProvider");
+          localStorage.removeItem("wellnessProviderLicenseId");
+          localStorage.removeItem("wellnessProviderName");
+
+          if (!currentPath.toLowerCase().startsWith("/provider/login")) {
+            window.location.href = "/provider/login";
+          }
+        }
+        // ฝั่งผู้ใช้ทั่วไป ไม่ต้อง redirect และไม่มีเซสชันมารบกวน
+      }
+      return Promise.reject(error);
+    }
+  );
+}
+
+// ปิดการจำตำแหน่ง Scroll อัตโนมัติของบราวเซอร์ ป้องกันหน้าจอเด้งลงล่างขณะโหลด
+if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
+  window.history.scrollRestoration = "manual";
+}
 
 function ScrollToTop() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
 
   useEffect(() => {
+    // บังคับปิด scroll restoration ซ้ำ
+    if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
+      window.history.scrollRestoration = "manual";
+    }
+
+    // เลื่อนขึ้นบนสุดทันที
     window.scrollTo({
       top: 0,
       left: 0,
       behavior: "instant",
     });
-  }, [pathname]);
+
+    // ดักเรียกซ้ำเมื่อ DOM/Layout เริ่ม render เพื่อป้องกัน layout shift ดันลงล่าง
+    const timer = setTimeout(() => {
+      window.scrollTo({
+        top: 0,
+        left: 0,
+        behavior: "instant",
+      });
+    }, 50);
+
+    return () => clearTimeout(timer);
+  }, [pathname, search]);
 
   return null;
 }
 
 function PublicLayout({ children }) {
   return (
-    <>
+    <div
+      className="public-layout-root"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        minHeight: "100vh",
+        width: "100%",
+      }}
+    >
       <Navbar />
-      <main>{children}</main>
+      <div style={{ flex: "1 0 auto", width: "100%" }}>{children}</div>
       <Footer />
-    </>
+    </div>
   );
 }
 
@@ -60,6 +165,7 @@ function App() {
   return (
     <Router>
       <ScrollToTop />
+      <SessionTimeoutManager />
       <div className="App">
         <Routes>
           {/* ฝั่งผู้ใช้ทั่วไป */}
@@ -79,7 +185,7 @@ function App() {
               </PublicLayout>
             }
           />
-         
+
           <Route
             path="/search"
             element={
@@ -113,6 +219,22 @@ function App() {
             }
           />
           <Route
+            path="/request-account"
+            element={
+              <PublicLayout>
+                <RequestWellnessHubAccount />
+              </PublicLayout>
+            }
+          />
+          <Route
+            path="/request-account/:licenseId"
+            element={
+              <PublicLayout>
+                <RequestWellnessHubAccount />
+              </PublicLayout>
+            }
+          />
+          <Route
             path="/wellness-routes"
             element={
               <PublicLayout>
@@ -135,7 +257,7 @@ function App() {
                 <ArticleDetail />
               </PublicLayout>
             }
-          />  
+          />
           <Route
             path="/track-status"
             element={
@@ -167,7 +289,7 @@ function App() {
             path="/listOfficialArticle"
             element={<ListOfficialArticle />}
           />
-          
+
           <Route
             path="/editOfficialArticle/:id"
             element={<CreateOfficialArticle />}

@@ -9,30 +9,11 @@ import axios from "axios";
 import L from "leaflet";
 import "leaflet-routing-machine";
 import {
-  ArrowLeft,
-  Building2,
   CircleAlert,
-  Flag,
-  MapPin,
   RefreshCw,
-  Route,
+  ArrowLeft,
+  Info,
   Store,
-  Cross,
-  Ambulance,
-  HeartPulse,
-  Utensils,
-  Bed,
-  Sparkles,
-  Palmtree,
-  Eye,
-  EyeOff,
-  Maximize2,
-  Pencil,
-  ChevronDown,
-  ChevronUp,
-  SlidersHorizontal,
-  Filter,
-  Layers,
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import LoadingState from "../../Components/LoadingState/LoadingState";
@@ -40,142 +21,92 @@ import {
   getCategoryMarkerIcon,
   getCategoryMarkerImage,
 } from "../../utils/categoryMarkerIcons";
+import RouteHeroHeader from "./components/RouteHeroHeader";
+import RouteMapToolbar from "./components/RouteMapToolbar";
+import RouteHubCard from "./components/RouteHubCard";
+import MapLegendModal from "./components/MapLegendModal";
 import "./RouteDetail.css";
 
 const API_BASE_URL = "http://localhost:8080/api";
 const DEFAULT_CENTER = [18.7883, 98.9853];
 
-// Cache รายละเอียดเส้นทางระหว่างเปลี่ยนหน้า
-const routeDetailCache = new Map();
+// 🗺️ Cache เก็บพิกัดแนวถนนจริงของ OSRM ในหน่วยความจำ (แสดงผลทันที 0ms เมื่อเปิดดูซ้ำ)
+const routePolylineCache = new Map();
 
-export const clearRouteDetailCache = (routeId = null) => {
-  if (routeId !== null && routeId !== undefined) {
-    routeDetailCache.delete(String(routeId));
-    return;
-  }
-
-  routeDetailCache.clear();
-};
-
-const MASTER_CATEGORIES = [
+export const SKY_DOCTOR_HUBS = [
   {
-    id: "SPA",
-    name: "นวด/สปาเพื่อสุขภาพ",
-    color: "#E02873",
-    icon: "fa-spa",
-    lucideIcon: Sparkles,
+    licenseId: "SKYDOC-INTHANON-01",
+    wellnessHubId: "SKYDOC-INTHANON-01",
+    wellnessHubName: "จุดประสานการแพทย์ฉุกเฉินทางอากาศ (Sky Doctor) ยอดดอยอินทนนท์",
+    districtName: "จอมทอง",
+    address: "สถานีรายงานดอยอินทนนท์ กองทัพอากาศ ต.บ้านหลวง อ.จอมทอง จ.เชียงใหม่",
+    wellnessHubLatitude: 18.5900577,
+    wellnessHubLongitude: 98.4866806,
+    telInformation: "1669, 053-286728",
+    contactInformation: "ศูนย์กู้ชีพนเรนทร เชียงใหม่ / รพ.มหาราชนครเชียงใหม่",
+    wellnessHubDescription: "ลานจอดเฮลิคอปเตอร์กู้ชีพฉุกเฉินทางอากาศ (Sky Doctor) ยอดดอยอินทนนท์ รองรับการลำเลียงผู้ป่วยวิกฤตบนดอยสูงส่งต่อ รพ.ศูนย์",
+    googleMapsLink: "https://www.google.com/maps/place/18.5900577,98.4866806",
+    isSkyDoctor: true,
+    categoryKey: "SKY_DOCTOR",
+    categoryName: "Sky Doctor (แพทย์ฉุกเฉินทางอากาศ)",
+    status: "ACTIVE",
   },
   {
-    id: "RESTAURANT",
-    name: "อาหารและเครื่องดื่ม",
-    color: "#0B7D31",
-    icon: "fa-utensils",
-    lucideIcon: Utensils,
-  },
-  {
-    id: "HOTEL",
-    name: "ที่พักฟื้นฟูสุขภาพ",
-    color: "#5E27AB",
-    icon: "fa-bed",
-    lucideIcon: Bed,
-  },
-  {
-    id: "CLINIC",
-    name: "คลินิก/สถานพยาบาล",
-    color: "#004CB4",
-    icon: "fa-notes-medical",
-    lucideIcon: HeartPulse,
-  },
-  {
-    id: "ATTRACTION",
-    name: "สถานที่ท่องเที่ยว",
-    color: "#009BB0",
-    icon: "fa-map-location-dot",
-    lucideIcon: Palmtree,
-  },
-  {
-    id: "HOSPITAL",
-    name: "โรงพยาบาล",
-    color: "#BD0915",
-    icon: "fa-hospital",
-    lucideIcon: Cross,
-    alwaysVisible: true,
-  },
-  {
-    id: "RESCUE",
-    name: "หน่วยกู้ภัย",
-    color: "#C98600",
-    icon: "fa-truck-medical",
-    lucideIcon: Ambulance,
-    alwaysVisible: true,
+    licenseId: "SKYDOC-KIWFIN-02",
+    wellnessHubId: "SKYDOC-KIWFIN-02",
+    wellnessHubName: "จุดประสานการแพทย์ฉุกเฉินทางอากาศ (Sky Doctor) กิ่วฝิ่น",
+    districtName: "แม่ออน",
+    address: "หน่วยพิทักษ์อุทยานแห่งชาติแจ้ซ้อน (กิ่วฝิ่น) อ.แม่ออน จ.เชียงใหม่ / อ.เมืองปาน จ.ลำปาง",
+    wellnessHubLatitude: 18.8687500,
+    wellnessHubLongitude: 99.3512300,
+    telInformation: "1669, 089-8513355",
+    contactInformation: "ศูนย์รับแจ้งเหตุและสั่งการการแพทย์ฉุกเฉิน 1669",
+    wellnessHubDescription: "จุดประสานและลานรับ-ส่งต่อผู้ป่วยฉุกเฉินทางอากาศแนวสันเขา กิ่วฝิ่น-แม่กำปอง เพื่อลดระยะเวลาส่งต่อโรงพยาบาลจากเส้นทางเขาสูงชัน",
+    googleMapsLink: "https://www.google.com/maps/place/18.8687500,99.3512300",
+    isSkyDoctor: true,
+    categoryKey: "SKY_DOCTOR",
+    categoryName: "Sky Doctor (แพทย์ฉุกเฉินทางอากาศ)",
+    status: "ACTIVE",
   },
 ];
 
-export function getCategoryStyle(categoryId = "") {
-  const normalizedId = String(categoryId || "")
-    .trim()
-    .toUpperCase();
+export const MASTER_CATEGORIES = [
+  { id: "SPA", name: "นวด/สปาเพื่อสุขภาพ", color: "#E02873", icon: "fa-spa" },
+  { id: "RESTAURANT", name: "อาหารและเครื่องดื่ม", color: "#0B7D31", icon: "fa-utensils" },
+  { id: "HOTEL", name: "ที่พักฟื้นฟูสุขภาพ", color: "#5E27AB", icon: "fa-bed" },
+  { id: "CLINIC", name: "คลินิก/สถานพยาบาล", color: "#004CB4", icon: "fa-notes-medical" },
+  { id: "ATTRACTION", name: "สถานที่ท่องเที่ยว", color: "#009BB0", icon: "fa-map-location-dot" },
+  { id: "SKY_DOCTOR", name: "Sky Doctor (แพทย์ฉุกเฉินทางอากาศ)", color: "#E11D48", icon: "fa-helicopter", alwaysVisible: true },
+  { id: "HOSPITAL", name: "โรงพยาบาล (ALS)", color: "#BD0915", icon: "fa-hospital", alwaysVisible: true },
+  { id: "RESCUE", name: "หน่วยกู้ภัย (BLS)", color: "#C98600", icon: "fa-truck-medical", alwaysVisible: true },
+];
 
-  if (
-    normalizedId.includes("C01") ||
-    normalizedId.includes("SPA") ||
-    normalizedId.includes("MASSAGE") ||
-    normalizedId.includes("นวด") ||
-    normalizedId.includes("สปา")
-  ) {
+export function getCategoryStyle(categoryId = "") {
+  const normalizedId = String(categoryId || "").trim().toUpperCase();
+
+  if (normalizedId.includes("SKY") || normalizedId.includes("DOCTOR") || normalizedId.includes("ฮ.") || normalizedId.includes("แพทย์ฉุกเฉิน")) {
+    return { name: "Sky Doctor (แพทย์ฉุกเฉินทางอากาศ)", color: "#E11D48" };
+  }
+  if (normalizedId.includes("C01") || normalizedId.includes("SPA") || normalizedId.includes("MASSAGE") || normalizedId.includes("นวด") || normalizedId.includes("สปา")) {
     return { name: "นวด/สปาเพื่อสุขภาพ", color: "#E02873" };
   }
-  if (
-    normalizedId.includes("C03") ||
-    normalizedId.includes("REST") ||
-    normalizedId.includes("FOOD") ||
-    normalizedId.includes("อาหาร")
-  ) {
+  if (normalizedId.includes("C03") || normalizedId.includes("REST") || normalizedId.includes("FOOD") || normalizedId.includes("อาหาร")) {
     return { name: "อาหารและเครื่องดื่ม", color: "#0B7D31" };
   }
-  if (
-    normalizedId.includes("C04") ||
-    normalizedId.includes("HOTEL") ||
-    normalizedId.includes("ACCOM") ||
-    normalizedId.includes("ที่พัก")
-  ) {
+  if (normalizedId.includes("C04") || normalizedId.includes("HOTEL") || normalizedId.includes("ACCOM") || normalizedId.includes("ที่พัก")) {
     return { name: "ที่พักฟื้นฟูสุขภาพ", color: "#5E27AB" };
   }
-  if (
-    normalizedId.includes("C02") ||
-    normalizedId.includes("CLINIC") ||
-    normalizedId.includes("คลินิก")
-  ) {
+  if (normalizedId.includes("C02") || normalizedId.includes("CLINIC") || normalizedId.includes("คลินิก")) {
     return { name: "คลินิก/สถานพยาบาล", color: "#004CB4" };
   }
-  if (
-    normalizedId.includes("C05") ||
-    normalizedId.includes("ATTRACTION") ||
-    normalizedId.includes("TOURIS") ||
-    normalizedId.includes("TOURISM") ||
-    normalizedId.includes("TOURIST") ||
-    normalizedId.includes("TRAVEL") ||
-    normalizedId.includes("ท่องเที่ยว")
-  ) {
+  if (normalizedId.includes("C05") || normalizedId.includes("ATTRACTION") || normalizedId.includes("TOURIS") || normalizedId.includes("TOURISM") || normalizedId.includes("TOURIST") || normalizedId.includes("TRAVEL") || normalizedId.includes("ท่องเที่ยว")) {
     return { name: "สถานที่ท่องเที่ยว", color: "#009BB0" };
   }
-  if (
-    normalizedId.includes("EM02") ||
-    normalizedId.includes("HOSPITAL") ||
-    normalizedId.includes("โรงพยาบาล") ||
-    normalizedId.includes("ALS") ||
-    normalizedId.includes("ADVANCED")
-  ) {
-    return { name: "โรงพยาบาล", color: "#BD0915" };
+  if (normalizedId.includes("EM02") || normalizedId.includes("HOSPITAL") || normalizedId.includes("โรงพยาบาล") || normalizedId.includes("ALS") || normalizedId.includes("ADVANCED")) {
+    return { name: "โรงพยาบาล (ALS)", color: "#BD0915" };
   }
-  if (
-    normalizedId.includes("EM01") ||
-    normalizedId.includes("RESCUE") ||
-    normalizedId.includes("กู้ภัย") ||
-    normalizedId.includes("BLS") ||
-    normalizedId.includes("BASIC")
-  ) {
-    return { name: "หน่วยกู้ภัย", color: "#C98600" };
+  if (normalizedId.includes("EM01") || normalizedId.includes("RESCUE") || normalizedId.includes("กู้ภัย") || normalizedId.includes("BLS") || normalizedId.includes("BASIC")) {
+    return { name: "หน่วยกู้ภัย (BLS)", color: "#C98600" };
   }
 
   return { name: "อื่นๆ", color: "#64748B" };
@@ -184,23 +115,10 @@ export function getCategoryStyle(categoryId = "") {
 function extractLatLng(item) {
   if (!item) return null;
 
-  const lat =
-    item.latitude ??
-    item.district?.latitude ??
-    item.wellnessHubLatitude ??
-    item.lat;
-  const lng =
-    item.longitude ??
-    item.district?.longitude ??
-    item.wellnessHubLongitude ??
-    item.lng;
+  const lat = item.latitude ?? item.district?.latitude ?? item.wellnessHubLatitude ?? item.lat;
+  const lng = item.longitude ?? item.district?.longitude ?? item.wellnessHubLongitude ?? item.lng;
 
-  if (
-    lat == null ||
-    lng == null ||
-    String(lat).trim() === "" ||
-    String(lng).trim() === ""
-  ) {
+  if (lat == null || lng == null || String(lat).trim() === "" || String(lng).trim() === "") {
     return null;
   }
 
@@ -210,10 +128,10 @@ function extractLatLng(item) {
   if (
     !Number.isFinite(parsedLat) ||
     !Number.isFinite(parsedLng) ||
-    parsedLat < -90 ||
-    parsedLat > 90 ||
-    parsedLng < -180 ||
-    parsedLng > 180
+    parsedLat < 17.0 ||
+    parsedLat > 20.5 ||
+    parsedLng < 98.0 ||
+    parsedLng > 100.0
   ) {
     return null;
   }
@@ -224,7 +142,7 @@ function extractLatLng(item) {
 function isMapReady(map, container) {
   if (!map || !container || !container.isConnected) return false;
   try {
-    return map.getContainer?.() === container && Boolean(map._loaded);
+    return map.getContainer?.() === container && Boolean(map._loaded) && Boolean(map._mapPane);
   } catch {
     return false;
   }
@@ -233,8 +151,56 @@ function isMapReady(map, container) {
 function hasValue(value) {
   if (value === null || value === undefined) return false;
   const text = String(value).trim();
+  return text !== "" && text !== "#ERROR!" && text !== "undefined" && text !== "null";
+}
+
+function isValidHubForMap(hub) {
+  if (!hub) return false;
+
+  // 1. สถานะเปิดทำการ (ACTIVE) เท่านั้น
+  const status = hub.status ? String(hub.status).trim().toLowerCase() : "active";
+  if (status !== "active" && status !== "เปิดใช้งาน") {
+    return false;
+  }
+
+  // 2. ต้องมีพิกัด ละติจูด และ ลองติจูด ที่ถูกต้อง (มีหมุดบนแผนที่)
+  const coords = extractLatLng(hub);
+  if (!coords || (coords.lat === 0 && coords.lng === 0)) {
+    return false;
+  }
+
+  // 3. ดักเหมือนกันทั้งสถานประกอบการและจุดฉุกเฉิน: ลิงก์ Google Maps ต้องไม่ null และไม่เป็น #
+  const link = hub.googleMapsLink ? String(hub.googleMapsLink).trim() : "";
+  if (!link || link === "#" || link.startsWith("#") || link.toLowerCase() === "null" || link.toLowerCase() === "undefined") {
+    return false;
+  }
+
+  return true;
+}
+
+function isSkyDoctorHub(item) {
+  if (!item) return false;
+  const nameUpper = String(item.wellnessHubName || item.name || "").toUpperCase();
+  const licenseUpper = String(item.licenseId || item.wellnessHubId || "").toUpperCase();
+  const catKeyUpper = String(
+    item.categoryKey ||
+    item.categoryName ||
+    item.categoryId ||
+    item.category?.categoryId ||
+    item.category?.categoryName ||
+    ""
+  ).toUpperCase();
+
   return (
-    text !== "" && text !== "#ERROR!" && text !== "undefined" && text !== "null"
+    Boolean(item.isSkyDoctor) ||
+    catKeyUpper.includes("SKY") ||
+    catKeyUpper.includes("DOCTOR") ||
+    catKeyUpper.includes("ฮ.") ||
+    nameUpper.includes("SKY DOCTOR") ||
+    nameUpper.includes("SKYDOCTOR") ||
+    nameUpper.includes("สกายด็อกเตอร์") ||
+    nameUpper.includes("การแพทย์ฉุกเฉินทางอากาศ") ||
+    licenseUpper.includes("SKYDOC")
   );
 }
 
@@ -245,9 +211,7 @@ function normalizeImageSource(imageValue) {
     const trimmedValue = normalizedValue.trim();
     try {
       const parsedValue = JSON.parse(trimmedValue);
-      normalizedValue = Array.isArray(parsedValue)
-        ? parsedValue[0] || ""
-        : trimmedValue;
+      normalizedValue = Array.isArray(parsedValue) ? parsedValue[0] || "" : trimmedValue;
     } catch {
       normalizedValue = trimmedValue;
     }
@@ -285,89 +249,48 @@ function escapeHtml(value = "") {
     .replace(/'/g, "&#039;");
 }
 
-// 🗺️ Cache สำหรับเก็บ GeoJSON ขอบเขตอำเภอจริงจาก OpenStreetMap
-const districtGeoJsonCache = new Map();
-
-async function fetchDistrictPolygon(districtName) {
-  if (!districtName) return null;
-  const cleanName = String(districtName)
-    .replace(/^อำเภอ\s*/i, "")
-    .replace(/^อ\.\s*/i, "")
-    .trim();
-
-  if (!cleanName) return null;
-
-  if (districtGeoJsonCache.has(cleanName)) {
-    return districtGeoJsonCache.get(cleanName);
-  }
-
-  const queries = [
-    `อำเภอ ${cleanName} จังหวัดเชียงใหม่`,
-    `อำเภอ ${cleanName} เชียงใหม่`,
-    `อำเภอ${cleanName}`,
-    `Amphoe ${cleanName} Chiang Mai`,
-    `${cleanName} Chiang Mai`,
-  ];
-
-  for (const queryStr of queries) {
-    try {
-      const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
-        queryStr,
-      )}&format=geojson&polygon_geojson=1&limit=8`;
-
-      const res = await fetch(url);
-      if (!res.ok) continue;
-      const data = await res.json();
-
-      if (data && Array.isArray(data.features) && data.features.length > 0) {
-        // ค้นหา feature ที่มี geometry เป็น Polygon หรือ MultiPolygon
-        const polygonFeature = data.features.find(
-          (f) =>
-            f.geometry &&
-            (f.geometry.type === "Polygon" ||
-              f.geometry.type === "MultiPolygon"),
-        );
-
-        if (polygonFeature) {
-          districtGeoJsonCache.set(cleanName, polygonFeature);
-          return polygonFeature;
-        }
-      }
-    } catch (err) {
-      console.warn("Error fetching query:", queryStr, err);
-    }
-  }
-
-  return null;
-}
-
 export default function RouteDetail() {
   const { routeId } = useParams();
   const navigate = useNavigate();
 
   const normalizedRouteId = Number(routeId);
-  const routeCacheKey = String(routeId);
 
-  const [routeData, setRouteData] = useState(() => {
-    return routeDetailCache.get(routeCacheKey) ?? null;
-  });
-
-  const [loading, setLoading] = useState(() => {
-    return !routeDetailCache.has(routeCacheKey);
-  });
-
+  const [routeData, setRouteData] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [activeFilters, setActiveFilters] = useState({});
   const [isEditingDistricts, setIsEditingDistricts] = useState(false);
   const [visibleDistrictIds, setVisibleDistrictIds] = useState([]);
   const [isControlCollapsed, setIsControlCollapsed] = useState(false);
+  const [isEmergencyMode, setIsEmergencyMode] = useState(false);
+  const [emergencyServicesList, setEmergencyServicesList] = useState([]);
+  const [showLegendModal, setShowLegendModal] = useState(false);
+
+  // ดึงข้อมูล Emergency Services และ Sky Doctor สดจาก API จริง
+  useEffect(() => {
+    let isMounted = true;
+    const fetchEmergency = async () => {
+      try {
+        const res = await axios.get(`${API_BASE_URL}/emergency-services`);
+        if (isMounted && Array.isArray(res.data) && res.data.length > 0) {
+          setEmergencyServicesList(res.data);
+        }
+      } catch (err) {
+        console.warn("Could not fetch emergency services from API:", err);
+      }
+    };
+    fetchEmergency();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (mapRef.current) {
       const timer = setTimeout(() => {
         try {
           mapRef.current.invalidateSize();
-        } catch {}
+        } catch { }
       }, 200);
       return () => clearTimeout(timer);
     }
@@ -377,92 +300,50 @@ export default function RouteDetail() {
   const mapRef = useRef(null);
   const hubsLayerRef = useRef(null);
   const districtLayerRef = useRef(null);
+  const routeLineGroupRef = useRef(null);
   const routingControlRef = useRef(null);
   const routeBoundsRef = useRef(null);
   const hubMarkersRef = useRef(new Map());
   const hubHighlightRef = useRef(null);
+  const displayedWellnessHubsRef = useRef([]);
 
   const getCategoryInfo = useCallback((hub) => {
     if (!hub) {
-      return {
-        id: "OTHER",
-        name: "อื่นๆ",
-        color: "#64748B",
-        icon: "fa-location-dot",
-      };
+      return { id: "OTHER", name: "อื่นๆ", color: "#64748B", icon: "fa-location-dot" };
     }
 
-    const catKey = (
+    if (isSkyDoctorHub(hub)) {
+      return MASTER_CATEGORIES.find((c) => c.id === "SKY_DOCTOR");
+    }
+
+    const catKey = String(
       hub.categoryKey ||
       hub.categoryName ||
       hub.categoryId ||
-      hub.id ||
       hub.category?.categoryId ||
       hub.category?.categoryName ||
       ""
-    )
-      .toString()
-      .toUpperCase();
+    ).toUpperCase();
 
-    if (
-      catKey.includes("EM02") ||
-      catKey.includes("HOSPITAL") ||
-      catKey.includes("โรงพยาบาล") ||
-      catKey.includes("ALS") ||
-      catKey.includes("ADVANCED")
-    ) {
+    if (catKey.includes("EM02") || catKey.includes("HOSPITAL") || catKey.includes("โรงพยาบาล") || catKey.includes("ALS")) {
       return MASTER_CATEGORIES.find((c) => c.id === "HOSPITAL");
     }
-    if (
-      catKey.includes("EM01") ||
-      catKey.includes("RESCUE") ||
-      catKey.includes("กู้ภัย") ||
-      catKey.includes("BLS") ||
-      catKey.includes("BASIC")
-    ) {
+    if (catKey.includes("EM01") || catKey.includes("RESCUE") || catKey.includes("กู้ภัย") || catKey.includes("BLS")) {
       return MASTER_CATEGORIES.find((c) => c.id === "RESCUE");
     }
-    if (
-      catKey.includes("C01") ||
-      catKey.includes("SPA") ||
-      catKey.includes("MASSAGE") ||
-      catKey.includes("นวด") ||
-      catKey.includes("สปา")
-    ) {
+    if (catKey.includes("C01") || catKey.includes("SPA") || catKey.includes("MASSAGE") || catKey.includes("นวด") || catKey.includes("สปา")) {
       return MASTER_CATEGORIES.find((c) => c.id === "SPA");
     }
-    if (
-      catKey.includes("C03") ||
-      catKey.includes("REST") ||
-      catKey.includes("FOOD") ||
-      catKey.includes("อาหาร")
-    ) {
+    if (catKey.includes("C03") || catKey.includes("REST") || catKey.includes("FOOD") || catKey.includes("อาหาร")) {
       return MASTER_CATEGORIES.find((c) => c.id === "RESTAURANT");
     }
-    if (
-      catKey.includes("C04") ||
-      catKey.includes("HOTEL") ||
-      catKey.includes("ACCOM") ||
-      catKey.includes("ที่พัก")
-    ) {
+    if (catKey.includes("C04") || catKey.includes("HOTEL") || catKey.includes("ACCOM") || catKey.includes("ที่พัก")) {
       return MASTER_CATEGORIES.find((c) => c.id === "HOTEL");
     }
-    if (
-      catKey.includes("C02") ||
-      catKey.includes("CLINIC") ||
-      catKey.includes("คลินิก")
-    ) {
+    if (catKey.includes("C02") || catKey.includes("CLINIC") || catKey.includes("คลินิก")) {
       return MASTER_CATEGORIES.find((c) => c.id === "CLINIC");
     }
-    if (
-      catKey.includes("C05") ||
-      catKey.includes("ATTRACTION") ||
-      catKey.includes("TOURIS") ||
-      catKey.includes("TOURISM") ||
-      catKey.includes("TOURIST") ||
-      catKey.includes("TRAVEL") ||
-      catKey.includes("ท่องเที่ยว")
-    ) {
+    if (catKey.includes("C05") || catKey.includes("ATTRACTION") || catKey.includes("TOURIS") || catKey.includes("TOURISM") || catKey.includes("TOURIST") || catKey.includes("TRAVEL") || catKey.includes("ท่องเที่ยว")) {
       return MASTER_CATEGORIES.find((c) => c.id === "ATTRACTION");
     }
 
@@ -475,17 +356,44 @@ export default function RouteDetail() {
   }, []);
 
   const wellnessHubs = useMemo(() => {
-    return Array.isArray(routeData?.wellnessHubs) ? routeData.wellnessHubs : [];
-  }, [routeData]);
+    const rawHubs = Array.isArray(routeData?.wellnessHubs) ? [...routeData.wellnessHubs] : [];
+
+    // รวมข้อมูล Emergency Services (โรงพยาบาล/หน่วยกู้ภัย) จาก emergencyServicesList เข้ามาในเส้นทางด้วย หากยังไม่มีใน rawHubs
+    if (Array.isArray(emergencyServicesList) && emergencyServicesList.length > 0) {
+      emergencyServicesList.forEach((em) => {
+        if (isSkyDoctorHub(em)) return; // Sky Doctor จัดการแยกในโหมด SOS / Emergency
+        const key = String(em.licenseId || em.wellnessHubId || "");
+        const alreadyExists = rawHubs.some(
+          (h) => String(h.licenseId || h.wellnessHubId || "") === key
+        );
+        if (!alreadyExists) {
+          rawHubs.push({
+            ...em,
+            wellnessHubId: em.licenseId,
+            wellnessHubName: em.wellnessHubName || em.name,
+            wellnessHubLatitude: em.wellnessHubLatitude ?? em.latitude,
+            wellnessHubLongitude: em.wellnessHubLongitude ?? em.longitude,
+            googleMapsLink: em.googleMapsLink || em.google_maps_link || em.mapUrl || em.map_url,
+            isSkyDoctor: false,
+            categoryKey:
+              em.categoryKey ||
+              (String(em.categoryId || "").toUpperCase() === "EM01" ? "RESCUE" : "HOSPITAL"),
+          });
+        }
+      });
+    }
+
+    return rawHubs.filter(isValidHubForMap);
+  }, [routeData, emergencyServicesList]);
 
   const availableCategories = useMemo(() => {
     const foundCategoryIds = new Set();
 
-    // 1. ดึงหมวดหมู่ที่ถูกบันทึกไว้กับเส้นทางในฐานข้อมูล (routeData.categories)
+    // 1. ดึงหมวดหมู่ที่ถูกบันทึกไว้กับเส้นทางในฐานข้อมูล
     if (Array.isArray(routeData?.categories)) {
       routeData.categories.forEach((cat) => {
         const info = getCategoryInfo(cat);
-        if (info?.id && info.id !== "OTHER") {
+        if (info?.id && info.id !== "OTHER" && info.id !== "SKY_DOCTOR") {
           foundCategoryIds.add(info.id);
         }
       });
@@ -493,8 +401,9 @@ export default function RouteDetail() {
 
     // 2. รวมหมวดหมู่ที่มีสถานประกอบการอยู่จริงใน wellnessHubs
     wellnessHubs.forEach((hub) => {
+      if (isSkyDoctorHub(hub)) return;
       const info = getCategoryInfo(hub);
-      if (info?.id && info.id !== "OTHER") {
+      if (info?.id && info.id !== "OTHER" && info.id !== "SKY_DOCTOR") {
         foundCategoryIds.add(info.id);
       }
     });
@@ -503,32 +412,11 @@ export default function RouteDetail() {
   }, [routeData, wellnessHubs, getCategoryInfo]);
 
   const loadRouteDetail = useCallback(
-    async (forceRefresh = false) => {
-      const normalizedRouteId = Number(routeId);
-      const cacheKey = String(routeId);
-
-      if (
-        !Number.isInteger(normalizedRouteId) ||
-        normalizedRouteId <= 0
-      ) {
+    async () => {
+      if (!Number.isInteger(normalizedRouteId) || normalizedRouteId <= 0) {
         setRouteData(null);
         setError("รหัสเส้นทางไม่ถูกต้อง");
         setLoading(false);
-        return;
-      }
-
-      // มี Cache แล้ว → ใช้ทันที ไม่ยิง API ซ้ำ
-      if (
-        routeDetailCache.has(cacheKey) &&
-        !forceRefresh
-      ) {
-        setRouteData(
-          routeDetailCache.get(cacheKey)
-        );
-
-        setError("");
-        setLoading(false);
-
         return;
       }
 
@@ -538,49 +426,28 @@ export default function RouteDetail() {
       try {
         const response = await axios.get(
           `${API_BASE_URL}/home/routes/${normalizedRouteId}`,
-          {
-            // เพิ่มจาก 15 วินาที → 30 วินาที
-            timeout: 30000,
-          }
+          { timeout: 30000 }
         );
 
         if (!response.data) {
           setRouteData(null);
-          setError(
-            "ไม่พบข้อมูลเส้นทางที่ต้องการ"
-          );
-
+          setError("ไม่พบข้อมูลเส้นทางที่ต้องการ");
           return;
         }
 
-        const data = response.data;
-
-        // เก็บข้อมูล Route นี้ไว้ใน Cache
-        routeDetailCache.set(
-          cacheKey,
-          data
-        );
-
-        setRouteData(data);
-
+        setRouteData(response.data);
       } catch (requestError) {
-
         setRouteData(null);
-
         setError(
           requestError.code === "ECONNABORTED"
             ? "โหลดข้อมูลเส้นทางใช้เวลานานเกินไป กรุณาลองใหม่อีกครั้ง"
-            : requestError.response?.data?.message ||
-              "ไม่สามารถโหลดรายละเอียดเส้นทางได้"
+            : requestError.response?.data?.message || "ไม่สามารถโหลดรายละเอียดเส้นทางได้"
         );
-
       } finally {
-
         setLoading(false);
-
       }
     },
-    [routeId]
+    [normalizedRouteId]
   );
 
   useEffect(() => {
@@ -598,6 +465,10 @@ export default function RouteDetail() {
   }, [loadRouteDetail]);
 
   useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  }, [routeId]);
+
+  useEffect(() => {
     if (availableCategories.length > 0) {
       const initialFilters = availableCategories.reduce((acc, cat) => {
         acc[cat.id] = true;
@@ -608,137 +479,262 @@ export default function RouteDetail() {
   }, [availableCategories]);
 
   const districts = useMemo(() => {
-    if (!Array.isArray(routeData?.districts)) return [];
-    return [...routeData.districts].sort(
-      (a, b) => Number(a.orderNumber || 0) - Number(b.orderNumber || 0),
-    );
+    return Array.isArray(routeData?.districts) ? routeData.districts : [];
   }, [routeData]);
 
   useEffect(() => {
-    if (!districts.length) {
+    if (districts.length > 0) {
+      const ids = districts.map((district, idx) =>
+        String(district.districtId ?? `district-${idx}`)
+      );
+      setVisibleDistrictIds(ids);
+    } else {
       setVisibleDistrictIds([]);
-      return;
     }
-    setVisibleDistrictIds(
-      districts.map((d, i) => String(d.districtId ?? `district-${i}`)),
-    );
   }, [districts]);
 
+  const handleToggleDistrictVisibility = (district, idx) => {
+    const districtKey = String(district.districtId ?? `district-${idx}`);
+    setVisibleDistrictIds((prev) =>
+      prev.includes(districtKey)
+        ? prev.filter((id) => id !== districtKey)
+        : [...prev, districtKey]
+    );
+  };
+
   const visibleDistricts = useMemo(() => {
-    const visibleDistrictSet = new Set(visibleDistrictIds);
-    return districts.filter((d, i) =>
-      visibleDistrictSet.has(String(d.districtId ?? `district-${i}`)),
+    if (districts.length === 0) return [];
+    return districts.filter((d, idx) =>
+      visibleDistrictIds.includes(String(d.districtId ?? `district-${idx}`))
     );
   }, [districts, visibleDistrictIds]);
 
   const visibleWellnessHubs = useMemo(() => {
-    if (!wellnessHubs.length || !visibleDistricts.length) return [];
+    if (wellnessHubs.length === 0) return [];
+    if (visibleDistricts.length === 0) return [];
 
-    const visibleDistrictIdSet = new Set(
-      visibleDistricts
-        .map((d) => d.districtId ?? d.district?.districtId)
-        .filter((id) => id != null && String(id).trim() !== "")
-        .map(String),
+    const allowedDistrictIds = new Set(
+      visibleDistricts.map((d) => d.districtId).filter(Boolean)
     );
-
-    const cleanDistrictName = (name) => {
-      if (!name) return "";
-      return String(name)
-        .replace(/^อำเภอ\s*/i, "")
-        .replace(/^อ\.\s*/i, "")
-        .trim()
-        .toLowerCase();
-    };
-
-    const visibleDistrictCleanNames = new Set(
+    const allowedDistrictNames = new Set(
       visibleDistricts
-        .map((d) => d.districtName || d.district?.districtName || "")
-        .map(cleanDistrictName)
-        .filter(Boolean),
+        .map((d) => (d.districtName || d.district?.districtName || "").trim().toLowerCase())
+        .filter(Boolean)
     );
 
     return wellnessHubs.filter((hub) => {
-      const hubDistrictId = hub.districtId ?? hub.district?.districtId ?? null;
-      const hubDistrictName =
-        hub.districtName || hub.district?.districtName || "";
-      const cleanedHubDistrictName = cleanDistrictName(hubDistrictName);
+      if (isSkyDoctorHub(hub)) return true;
+      const hubDistId = hub.districtId || hub.district?.districtId;
+      if (hubDistId && allowedDistrictIds.has(hubDistId)) return true;
 
-      // 1. ตรวจสอบตาม District ID (ถ้ามี)
-      if (hubDistrictId != null && String(hubDistrictId).trim() !== "") {
-        if (visibleDistrictIdSet.has(String(hubDistrictId))) {
-          return true;
-        }
-      }
-
-      // 2. ตรวจสอบตาม District Name (เปรียบเทียบหลังตัดคำว่า อำเภอ/อ.)
-      if (
-        cleanedHubDistrictName &&
-        visibleDistrictCleanNames.has(cleanedHubDistrictName)
-      ) {
-        return true;
-      }
-
-      // 3. Fallback: ถ้าไม่มี ID/Name ชัดเจน ให้ตรวจสอบว่าที่อยู่ (address) มีชื่ออำเภอที่เปิดอยู่อยู่หรือไม่
-      if (!hubDistrictId && !cleanedHubDistrictName && hub.address) {
-        const addressText = String(hub.address).toLowerCase();
-        for (const cleanName of visibleDistrictCleanNames) {
-          if (cleanName && addressText.includes(cleanName)) {
-            return true;
-          }
-        }
-      }
+      const hubDistName = (hub.districtName || hub.district?.districtName || "").trim().toLowerCase();
+      if (hubDistName && allowedDistrictNames.has(hubDistName)) return true;
 
       return false;
     });
   }, [wellnessHubs, visibleDistricts]);
 
-  const handleToggleDistrictVisibility = (district, index) => {
-    const districtKey = String(district.districtId ?? `district-${index}`);
-    setVisibleDistrictIds((curr) =>
-      curr.includes(districtKey)
-        ? curr.filter((id) => id !== districtKey)
-        : [...curr, districtKey],
-    );
-  };
+  const displayedWellnessHubs = useMemo(() => {
+    if (isEmergencyMode) {
+      const routeDistrictNames = new Set(
+        districts.map((d) => (d.districtName || d.district?.districtName || "").trim().toLowerCase()).filter(Boolean)
+      );
+      const routeDistrictIds = new Set(
+        districts.map((d) => d.districtId || d.district?.districtId).filter(Boolean)
+      );
 
-  // 🗺️ 1. สร้าง Map Instance ครั้งเดียว
+      const isEmergencyInRouteDistricts = (item) => {
+        const dId = item.districtId || item.district?.districtId;
+        if (dId && routeDistrictIds.has(dId)) return true;
+        const dName = (item.districtName || item.district?.districtName || "").trim().toLowerCase();
+        if (dName && routeDistrictNames.has(dName)) return true;
+        return false;
+      };
+
+      const emergencyFromRoute = wellnessHubs.filter((hub) => {
+        const cat = getCategoryInfo(hub);
+        const isSkyDoc = isSkyDoctorHub(hub) || cat.id === "SKY_DOCTOR";
+        const isEmergency = isSkyDoc || cat.id === "HOSPITAL" || cat.id === "RESCUE";
+        return isEmergency && (isSkyDoc || isEmergencyInRouteDistricts(hub));
+      });
+
+      const list = [];
+
+      // 1. นำข้อมูล Emergency Services และ Sky Doctor ที่ดึงสดจาก API
+      if (Array.isArray(emergencyServicesList) && emergencyServicesList.length > 0) {
+        emergencyServicesList.forEach((em) => {
+          const isSkyDoc = isSkyDoctorHub(em);
+          const mappedItem = {
+            ...em,
+            wellnessHubId: em.licenseId,
+            wellnessHubName: em.wellnessHubName || em.name,
+            wellnessHubLatitude: em.wellnessHubLatitude ?? em.latitude,
+            wellnessHubLongitude: em.wellnessHubLongitude ?? em.longitude,
+            googleMapsLink: em.googleMapsLink || em.google_maps_link || em.mapUrl || em.map_url,
+            isSkyDoctor: isSkyDoc,
+            categoryKey: isSkyDoc ? "SKY_DOCTOR" : (em.categoryKey || "HOSPITAL"),
+          };
+
+          if (isSkyDoc || isEmergencyInRouteDistricts(mappedItem)) {
+            list.push(mappedItem);
+          }
+        });
+      }
+
+      // 2. รวมข้อมูลจุดฉุกเฉินที่มีอยู่ในเส้นทางปัจจุบัน (ถ้ายังไม่มีใน list)
+      emergencyFromRoute.forEach((eh) => {
+        const key = eh.licenseId || eh.wellnessHubId;
+        if (!list.some((item) => (item.licenseId || item.wellnessHubId) === key)) {
+          list.push(eh);
+        }
+      });
+
+      // 3. ตรวจสอบให้แน่ใจว่า Sky Doctor ทั้ง 2 แห่ง (กิ่วฝิ่น อ.แม่ออน และ ดอยอินทนนท์ อ.จอมทอง) โผล่ขึ้นมาครบถ้วน
+      SKY_DOCTOR_HUBS.forEach((skyHub) => {
+        const skyKey = skyHub.licenseId || skyHub.wellnessHubId;
+        const exists = list.some((item) => {
+          const itemKey = item.licenseId || item.wellnessHubId;
+          const itemName = String(item.wellnessHubName || item.name || "").toLowerCase();
+          return itemKey === skyKey || (isSkyDoctorHub(item) && (
+            (skyHub.districtName && itemName.includes(skyHub.districtName.toLowerCase())) ||
+            (skyHub.wellnessHubName && itemName.includes("อินทนนท์") && skyHub.wellnessHubName.includes("อินทนนท์")) ||
+            (skyHub.wellnessHubName && itemName.includes("กิ่วฝิ่น") && skyHub.wellnessHubName.includes("กิ่วฝิ่น"))
+          ));
+        });
+        if (!exists) {
+          list.push({ ...skyHub, isSkyDoctor: true, categoryKey: "SKY_DOCTOR" });
+        }
+      });
+
+      // 🌟 ดักฉุกเฉินเหมือนสถานประกอบการ: กรองเฉพาะที่มีพิกัดและลิงก์ Google Maps ที่ถูกต้อง
+      const validEmergencyList = list.filter(isValidHubForMap);
+
+      // 🌟 จัดลำดับให้ Sky Doctor (แพทย์ฉุกเฉินทางอากาศ) อยู่บนสุดเสมอ (Top Priority)
+      return validEmergencyList.sort((a, b) => {
+        const aSky = isSkyDoctorHub(a) ? 1 : 0;
+        const bSky = isSkyDoctorHub(b) ? 1 : 0;
+        if (bSky !== aSky) return bSky - aSky;
+
+        const aCat = getCategoryInfo(a)?.id;
+        const bCat = getCategoryInfo(b)?.id;
+        const rank = (id) => (id === "SKY_DOCTOR" ? 0 : id === "HOSPITAL" ? 1 : id === "RESCUE" ? 2 : 3);
+        if (rank(aCat) !== rank(bCat)) return rank(aCat) - rank(bCat);
+
+        const nameA = a.wellnessHubName || a.name || "";
+        const nameB = b.wellnessHubName || b.name || "";
+        return nameA.localeCompare(nameB, "th");
+      });
+    }
+
+    // 🌟 โหมดปกติ: แสดงสถานประกอบการท่องเที่ยว/เวลเนส และจุดบริการฉุกเฉิน ALS / BLS ที่ถูกเลือก
+    return visibleWellnessHubs.filter((hub) => {
+      if (!isValidHubForMap(hub)) return false;
+      if (isSkyDoctorHub(hub)) return false;
+      const cat = getCategoryInfo(hub)?.id;
+      if (cat && activeFilters[cat] === false) return false;
+      return true;
+    });
+  }, [
+    isEmergencyMode,
+    visibleWellnessHubs,
+    wellnessHubs,
+    emergencyServicesList,
+    districts,
+    getCategoryInfo,
+    activeFilters,
+  ]);
+
+  displayedWellnessHubsRef.current = displayedWellnessHubs;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const mapContainer = mapContainerRef.current;
+    if (!map || !mapContainer || !isMapReady(map, mapContainer)) return;
+
+    try {
+      if (isEmergencyMode) {
+        const emergencyCoords = displayedWellnessHubs
+          .map((h) => extractLatLng(h))
+          .filter(Boolean)
+          .map((c) => L.latLng(c.lat, c.lng));
+
+        if (emergencyCoords.length > 0) {
+          const bounds = L.latLngBounds(emergencyCoords);
+          if (bounds.isValid()) {
+            map.fitBounds(bounds, { padding: [50, 50], maxZoom: 12, animate: false });
+          }
+        }
+      } else if (routeBoundsRef.current && routeBoundsRef.current.isValid()) {
+        map.fitBounds(routeBoundsRef.current, { padding: [50, 50], animate: false });
+      }
+    } catch { }
+  }, [isEmergencyMode, displayedWellnessHubs]);
+
+  // 🗺️ 1. เริ่มต้นแผนที่ Leaflet (Base Map)
   useEffect(() => {
     const mapContainer = mapContainerRef.current;
-    if (loading || error || !routeData || !mapContainer) return;
-
-    if (mapContainer._leaflet_id) {
-      mapContainer._leaflet_id = null;
-    }
+    if (!mapContainer || loading || error || !routeData) return;
 
     if (mapRef.current) {
       try {
         mapRef.current.remove();
-      } catch {}
+      } catch { }
       mapRef.current = null;
     }
 
     const map = L.map(mapContainer, {
       zoomControl: true,
-      scrollWheelZoom: false,
-      doubleClickZoom: false,
-      dragging: true,
-      keyboard: true,
+      attributionControl: true,
+      fadeAnimation: false,
     });
 
     mapRef.current = map;
     map.setView(DEFAULT_CENTER, 11);
 
-    L.tileLayer(
-      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      {
-        opacity: 0.78,
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-      },
-    ).addTo(map);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      opacity: 0.78,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
 
-    hubsLayerRef.current = L.layerGroup().addTo(map);
+    routeLineGroupRef.current = L.layerGroup().addTo(map);
     districtLayerRef.current = L.layerGroup().addTo(map);
+    hubsLayerRef.current = L.layerGroup().addTo(map);
+
+    map.on("popupclose", () => {
+      if (hubHighlightRef.current) {
+        try {
+          if (mapRef.current && isMapReady(mapRef.current, mapContainer)) {
+            mapRef.current.removeLayer(hubHighlightRef.current);
+          }
+        } catch { }
+        hubHighlightRef.current = null;
+      }
+    });
+
+    const handlePopupDetailClick = (e) => {
+      const btn = e.target.closest(".route-hub-popup__button");
+      if (!btn) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+
+      e.preventDefault();
+      const licenseId = btn.getAttribute("data-license-id");
+      if (!licenseId) return;
+
+      const currentHubs = displayedWellnessHubsRef.current || [];
+      const targetHub = currentHubs.find(
+        (h) => String(h.licenseId || h.wellnessHubId) === String(licenseId)
+      ) || null;
+
+      navigate(`/wellness-hubs/${licenseId}?fromRoute=${normalizedRouteId}`, {
+        state: {
+          fromRouteId: normalizedRouteId,
+          routeName: routeData?.routeName || "",
+          hubData: targetHub,
+        },
+      });
+    };
+
+    mapContainer.addEventListener("click", handlePopupDetailClick);
 
     const timer = setTimeout(() => {
       if (mapRef.current === map && isMapReady(map, mapContainer)) {
@@ -748,8 +744,15 @@ export default function RouteDetail() {
 
     return () => {
       clearTimeout(timer);
+      mapContainer.removeEventListener("click", handlePopupDetailClick);
       hubMarkersRef.current.clear();
       hubHighlightRef.current = null;
+      if (routeLineGroupRef.current) {
+        try {
+          routeLineGroupRef.current.clearLayers();
+        } catch { }
+        routeLineGroupRef.current = null;
+      }
       if (routingControlRef.current) {
         try {
           const ctrl = routingControlRef.current;
@@ -757,37 +760,40 @@ export default function RouteDetail() {
           if (ctrl._map) {
             ctrl._map.removeControl(ctrl);
           }
-        } catch {}
+        } catch { }
         routingControlRef.current = null;
       }
       try {
+        map.stop();
         map.remove();
-      } catch {}
-      mapRef.current = null;
+      } catch { }
+      if (mapRef.current === map) {
+        mapRef.current = null;
+      }
+      if (mapContainer && mapContainer._leaflet_id) {
+        delete mapContainer._leaflet_id;
+      }
     };
-  }, [loading, error, routeData]);
+  }, [loading, error, routeData, navigate, normalizedRouteId]);
 
-  // 🚗 2. คำนวณเส้นทาง OSRM ตามถนนจริง และปักหมุดอำเภอ
+  // 🚗 2. คำนวณเส้นทางและปักหมุดอำเภอ (แสดงผลเส้นสีเขียวทันที 0ms + แคชแนวถนนจริง)
   useEffect(() => {
     const map = mapRef.current;
     const districtLayer = districtLayerRef.current;
+    const routeLineGroup = routeLineGroupRef.current;
     const mapContainer = mapContainerRef.current;
 
-    if (
-      !map ||
-      !districtLayer ||
-      !mapContainer ||
-      !isMapReady(map, mapContainer)
-    )
-      return;
+    if (!map || !districtLayer || !mapContainer || !isMapReady(map, mapContainer)) return;
 
     districtLayer.clearLayers();
+    if (routeLineGroup) {
+      routeLineGroup.clearLayers();
+    }
 
     visibleDistricts.forEach((district, index) => {
       const coords = extractLatLng(district);
       if (!coords) return;
 
-      // 🌟 ปักหมุดลำดับตัวเลขอำเภอ
       L.circleMarker([coords.lat, coords.lng], {
         radius: 10,
         color: "#ffffff",
@@ -806,21 +812,9 @@ export default function RouteDetail() {
       `);
     });
 
-    const activeRouting = routingControlRef.current;
-    if (activeRouting) {
-      try {
-        activeRouting.off();
-        if (activeRouting._map === map) {
-          map.removeControl(activeRouting);
-        }
-      } catch {}
-      routingControlRef.current = null;
-    }
-
     const waypoints = visibleDistricts
       .map((d) => extractLatLng(d))
-      .filter(Boolean)
-      .map((c) => L.latLng(c.lat, c.lng));
+      .filter(Boolean);
 
     if (waypoints.length === 0) {
       routeBoundsRef.current = null;
@@ -828,81 +822,203 @@ export default function RouteDetail() {
     }
 
     try {
-      const bounds = L.latLngBounds(waypoints);
+      const bounds = L.latLngBounds(waypoints.map((c) => L.latLng(c.lat, c.lng)));
       routeBoundsRef.current = bounds.isValid() ? bounds : null;
     } catch {
       routeBoundsRef.current = null;
     }
 
-    let routingControlInstance = null;
+    if (waypoints.length >= 2 && routeLineGroup) {
+      const directPoints = waypoints.map((w) => [w.lat, w.lng]);
 
-    if (waypoints.length >= 2) {
-      try {
-        routingControlInstance = L.Routing.control({
-          waypoints,
-          router: L.Routing.osrmv1({
-            serviceUrl: "https://router.project-osrm.org/route/v1",
-            timeout: 15000,
-          }),
-          lineOptions: {
-            styles: [{ color: "#28a745", weight: 5, opacity: 0.85 }],
-          },
-          createMarker: () => null,
-          show: false,
-          addWaypoints: false,
-          draggableWaypoints: false,
-          fitSelectedRoutes: false,
-        });
+      // ⚡ 1. แสดงเส้นทางสีเขียวทันที (0ms Instant Preview)
+      // ผู้ใช้จะเห็นเส้นสีเขียวเชื่อมต่อระหว่างอำเภอทันทีโดยไม่ต้องรอโหลด OSRM จากต่างประเทศ
+      const outlinePolyline = L.polyline(directPoints, {
+        color: "#000000",
+        weight: 7,
+        opacity: 0.9,
+        lineCap: "round",
+        lineJoin: "round",
+      }).addTo(routeLineGroup);
 
-        routingControlInstance.addTo(map);
-        routingControlRef.current = routingControlInstance;
-      } catch (err) {
-        console.warn("Routing creation error:", err);
-      }
-    }
+      const innerPolyline = L.polyline(directPoints, {
+        color: "#147D72",
+        weight: 4,
+        opacity: 1,
+        lineCap: "round",
+        lineJoin: "round",
+      }).addTo(routeLineGroup);
 
-    return () => {
-      if (routingControlInstance) {
-        try {
-          routingControlInstance.off();
-          if (routingControlInstance._map === map) {
-            map.removeControl(routingControlInstance);
+      // ⚡ 2. ตรวจสอบ Cache (ถ้าเคยโหลดเส้นทางนี้แล้ว นำมาแสดงผลทันที 0ms)
+      const cacheKey = `osrm_route_${waypoints
+        .map((w) => `${w.lat.toFixed(4)},${w.lng.toFixed(4)}`)
+        .join("_")}`;
+
+      const cachedData =
+        routePolylineCache.get(cacheKey) ||
+        (() => {
+          try {
+            const stored = sessionStorage.getItem(cacheKey);
+            return stored ? JSON.parse(stored) : null;
+          } catch {
+            return null;
           }
-        } catch {}
-        if (routingControlRef.current === routingControlInstance) {
-          routingControlRef.current = null;
-        }
+        })();
+
+      if (cachedData && Array.isArray(cachedData) && cachedData.length > 0) {
+        outlinePolyline.setLatLngs(cachedData);
+        innerPolyline.setLatLngs(cachedData);
+        return;
       }
-    };
+
+      // ⚡ 3. ดึงเส้นทางตามแนวถนนจริง (OSRM Road Network) ในเบื้องหลัง
+      // เมื่อได้ข้อมูลมาจะอัปเดตเส้นให้โค้งเว้าตามถนนจริงอย่างราบรื่น
+      const coordsParam = waypoints.map((w) => `${w.lng},${w.lat}`).join(";");
+      const controller = new AbortController();
+
+      const fetchRoadRoute = async () => {
+        try {
+          const timeoutId = setTimeout(() => controller.abort(), 6000);
+          const res = await fetch(
+            `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson`,
+            { signal: controller.signal }
+          );
+          clearTimeout(timeoutId);
+
+          if (!res.ok) return;
+          const data = await res.json();
+
+          if (
+            data.code === "Ok" &&
+            Array.isArray(data.routes) &&
+            data.routes.length > 0 &&
+            data.routes[0].geometry?.coordinates
+          ) {
+            const roadPoints = data.routes[0].geometry.coordinates.map(
+              ([lng, lat]) => [lat, lng]
+            );
+
+            outlinePolyline.setLatLngs(roadPoints);
+            innerPolyline.setLatLngs(roadPoints);
+
+            routePolylineCache.set(cacheKey, roadPoints);
+            try {
+              sessionStorage.setItem(cacheKey, JSON.stringify(roadPoints));
+            } catch { }
+          }
+        } catch {
+          // หาก OSRM ตอบสนองช้า หรือเครือข่ายขัดข้อง เส้นทางสีเขียวที่วาดไว้ตั้งแต่ต้น (Tier 1) จะยังคงแสดงผลอยู่อย่างสวยงาม
+        }
+      };
+
+      fetchRoadRoute();
+
+      return () => {
+        controller.abort();
+      };
+    }
   }, [visibleDistricts]);
 
-  // 📍 3. วาดหมุดสถานประกอบการ + Popup
+  const removeHubHighlight = useCallback(() => {
+    const map = mapRef.current;
+    if (hubHighlightRef.current && map) {
+      try {
+        map.removeLayer(hubHighlightRef.current);
+      } catch { }
+      hubHighlightRef.current = null;
+    }
+  }, []);
+
+  const setHubHighlight = useCallback((coords, color) => {
+    const map = mapRef.current;
+    if (!map || !coords) return;
+
+    if (hubHighlightRef.current) {
+      try {
+        map.removeLayer(hubHighlightRef.current);
+      } catch { }
+      hubHighlightRef.current = null;
+    }
+
+    const highlight = L.circleMarker([coords.lat, coords.lng], {
+      radius: 25,
+      color: color || "#795548",
+      weight: 4,
+      opacity: 0.95,
+      fillColor: color || "#795548",
+      fillOpacity: 0.1,
+      interactive: false,
+      className: "route-detail-hub-highlight",
+    }).addTo(map);
+
+    hubHighlightRef.current = highlight;
+  }, []);
+
+  const centerMapOnHub = useCallback((coords) => {
+    const map = mapRef.current;
+    const mapContainer = mapContainerRef.current;
+    if (!map || !mapContainer || !isMapReady(map, mapContainer) || !coords) return;
+
+    setTimeout(() => {
+      const currentMap = mapRef.current;
+      const currentContainer = mapContainerRef.current;
+      if (!currentMap || !currentContainer || !isMapReady(currentMap, currentContainer)) return;
+      try {
+        const mapSize = currentMap.getSize();
+        const markerPoint = currentMap.latLngToContainerPoint([coords.lat, coords.lng]);
+        const targetPoint = L.point(mapSize.x * 0.5, Math.max(120, mapSize.y - 42));
+        const offset = markerPoint.subtract(targetPoint);
+        currentMap.panBy(offset, { animate: false });
+      } catch (err) {
+        console.warn("centerMapOnHub panBy error:", err);
+      }
+    }, 80);
+  }, []);
+
+  // 📍 3. วาดหมุดสถานประกอบการ / จุดฉุกเฉิน + Popup
   useEffect(() => {
     const map = mapRef.current;
     const hubsLayer = hubsLayerRef.current;
     const mapContainer = mapContainerRef.current;
 
-    if (!map || !hubsLayer || !mapContainer || !isMapReady(map, mapContainer))
-      return;
+    if (!map || !hubsLayer || !mapContainer || !isMapReady(map, mapContainer)) return;
 
     hubsLayer.clearLayers();
     hubMarkersRef.current.clear();
+    removeHubHighlight();
 
-    if (hubHighlightRef.current) {
-      try {
-        map.removeLayer(hubHighlightRef.current);
-      } catch {}
-      hubHighlightRef.current = null;
-    }
-
-    visibleWellnessHubs.forEach((hub) => {
+    displayedWellnessHubs.forEach((hub) => {
       const coords = extractLatLng(hub);
       if (!coords) return;
 
       const catInfo = getCategoryInfo(hub);
-      if (!catInfo || !activeFilters[catInfo.id]) return;
+      if (!isEmergencyMode && (!catInfo || !activeFilters[catInfo.id])) return;
 
-      const customIcon = getCategoryMarkerIcon(catInfo?.id || hub, [32, 44]);
+      const isSkyDoc = Boolean(hub.isSkyDoctor || catInfo.id === "SKY_DOCTOR");
+      const isHospital = catInfo.id === "HOSPITAL";
+      const isRescue = catInfo.id === "RESCUE";
+
+      let customIcon;
+      if (isSkyDoc) {
+        customIcon = L.divIcon({
+          className: "leaflet-sky-doctor-marker-wrapper",
+          html: `
+            <div class="leaflet-sky-doctor-marker">
+              <div class="leaflet-sky-doctor-pulse"></div>
+              <div class="leaflet-sky-doctor-icon">
+                <i class="fa-solid fa-helicopter"></i>
+              </div>
+              <div class="leaflet-sky-doctor-label">SKY DOCTOR</div>
+            </div>
+          `,
+          iconSize: [52, 52],
+          iconAnchor: [26, 26],
+          popupAnchor: [0, -28],
+        });
+      } else {
+        customIcon = getCategoryMarkerIcon(catInfo?.id || hub, [32, 44]);
+      }
+
       const imageSource = normalizeImageSource(hub.wellnessHubImg);
       const licenseId = hub.licenseId || hub.wellnessHubId || "";
       const districtName = hub.districtName || hub.district?.districtName || "";
@@ -915,13 +1031,22 @@ export default function RouteDetail() {
       const safeDescription = escapeHtml(hub.wellnessHubDescription || "");
       const safeImage = escapeHtml(imageSource);
       const safeLicenseId = escapeHtml(licenseId);
+      const safeRouteId = escapeHtml(String(normalizedRouteId || ""));
+      const primaryTel = safeTel.split(",")[0]?.trim() || "1669";
 
       const popupHtml = `
-        <div class="route-hub-popup">
-          <div class="route-hub-popup__image">
-            ${
-              imageSource
-                ? `
+        <div class="route-hub-popup ${isSkyDoc ? "route-hub-popup--skydoctor" : ""}">
+          ${isSkyDoc
+          ? `
+                <div class="route-hub-popup__sky-banner">
+                  <span class="route-hub-popup__sky-badge">
+                    <i class="fa-solid fa-helicopter"></i> SKY DOCTOR LANDING ZONE
+                  </span>
+                </div>
+              `
+          : imageSource
+            ? `
+                <div class="route-hub-popup__image">
                   <img
                     src="${safeImage}"
                     alt="${safeName}"
@@ -932,105 +1057,117 @@ export default function RouteDetail() {
                     <span class="route-hub-popup__image-fallback-icon"><i class="fa-solid ${catInfo.icon}"></i></span>
                     <span class="route-hub-popup__image-fallback-text">${safeCategory}</span>
                   </div>
-                `
-                : `
+                </div>
+              `
+            : `
+                <div class="route-hub-popup__image">
                   <div class="route-hub-popup__image-fallback" style="display:flex;--popup-category-color:${catInfo.color};--popup-category-background:${catInfo.color}18;">
                     <span class="route-hub-popup__image-fallback-icon"><i class="fa-solid ${catInfo.icon}"></i></span>
                     <span class="route-hub-popup__image-fallback-text">${safeCategory}</span>
                   </div>
-                `
-            }
-          </div>
+                </div>
+              `
+        }
           <div class="route-hub-popup__content">
-            ${
-              hasValue(catInfo.name)
-                ? `
+            ${hasValue(catInfo.name)
+          ? `
               <div class="route-hub-popup__category">
                 <span class="route-hub-popup__category-dot" style="background:${catInfo.color};"></span>
                 <span>${safeCategory}</span>
               </div>
             `
-                : ""
-            }
+          : ""
+        }
             ${hasValue(hub.wellnessHubName) ? `<h3 class="route-hub-popup__title">${safeName}</h3>` : ""}
-            ${
-              hasValue(districtName) ||
-              hasValue(hub.address) ||
-              hasValue(hub.telInformation)
-                ? `
+            ${hasValue(districtName) || hasValue(hub.address) || hasValue(hub.telInformation)
+          ? `
               <div class="route-hub-popup__meta">
-                ${
-                  hasValue(districtName)
-                    ? `
+                ${hasValue(districtName)
+            ? `
                   <div class="route-hub-popup__meta-row">
                     <span class="route-hub-popup__meta-icon"><i class="fa-solid fa-location-dot"></i></span>
                     <span>อ. ${safeDistrict}</span>
                   </div>
                 `
-                    : ""
-                }
-                ${
-                  hasValue(hub.address)
-                    ? `
+            : ""
+          }
+                ${hasValue(hub.address)
+            ? `
                   <div class="route-hub-popup__meta-row route-hub-popup__meta-row--address">
                     <span class="route-hub-popup__meta-icon"><i class="fa-solid fa-map"></i></span>
                     <span>${safeAddress}</span>
                   </div>
                 `
-                    : ""
-                }
-                ${
-                  hasValue(hub.telInformation)
-                    ? `
+            : ""
+          }
+                ${hasValue(hub.telInformation)
+            ? `
                   <div class="route-hub-popup__meta-row">
                     <span class="route-hub-popup__meta-icon"><i class="fa-solid fa-phone"></i></span>
                     <span>${safeTel}</span>
                   </div>
                 `
-                    : ""
-                }
+            : ""
+          }
               </div>
             `
-                : ""
-            }
+          : ""
+        }
             ${hasValue(hub.wellnessHubDescription) ? `<p class="route-hub-popup__description">${safeDescription}</p>` : ""}
-            ${
-              hasValue(licenseId)
-                ? `
-              <button type="button" class="route-hub-popup__button" data-license-id="${safeLicenseId}">
-                <span>ดูรายละเอียดเพิ่มเติม</span>
-                <span class="route-hub-popup__button-arrow" aria-hidden="true">→</span>
-              </button>
-            `
-                : ""
-            }
+            
+            ${isSkyDoc || isHospital || isRescue
+          ? `
+                  <div class="route-hub-popup__emergency-actions">
+                    <a href="tel:${primaryTel}" class="route-hub-popup__sos-call-btn">
+                      <i class="fa-solid fa-phone-volume"></i> โทรสายด่วน ${primaryTel}
+                    </a>
+                    ${hub.googleMapsLink
+            ? `
+                          <a href="${escapeHtml(hub.googleMapsLink)}" target="_blank" rel="noopener noreferrer" class="route-hub-popup__map-link-btn">
+                            <i class="fa-solid fa-diamond-turn-right"></i> เปิดแผนที่นำทาง
+                          </a>
+                        `
+            : ""
+          }
+                  </div>
+                `
+          : hasValue(licenseId)
+            ? `
+                  <a href="/wellness-hubs/${safeLicenseId}?fromRoute=${safeRouteId}" class="route-hub-popup__button" data-license-id="${safeLicenseId}">
+                    <span>ดูรายละเอียดเพิ่มเติม</span>
+                    <span class="route-hub-popup__button-arrow" aria-hidden="true">↗</span>
+                  </a>
+                `
+            : ""
+        }
           </div>
         </div>
       `;
 
       try {
-        const marker = L.marker([coords.lat, coords.lng], { icon: customIcon });
+        const marker = L.marker([coords.lat, coords.lng], {
+          icon: customIcon,
+          zIndexOffset: isSkyDoc ? 1000 : 0,
+        });
         marker.bindPopup(popupHtml, {
           closeButton: true,
           autoPan: false,
-          maxWidth: 286,
-          minWidth: 286,
-          className: "route-hub-leaflet-popup",
+          maxWidth: 290,
+          minWidth: 280,
+          className: `route-hub-leaflet-popup ${isSkyDoc ? "route-hub-leaflet-popup--skydoctor" : ""}`,
         });
 
-        marker.on("popupopen", (event) => {
-          const popupElement = event.popup?.getElement();
-          const detailButton = popupElement?.querySelector(
-            ".route-hub-popup__button",
-          );
-          if (detailButton) {
-            detailButton.onclick = () => {
-              const selectedLicenseId =
-                detailButton.getAttribute("data-license-id");
-              if (selectedLicenseId)
-                navigate(`/wellness-hubs/${selectedLicenseId}`);
-            };
-          }
+        marker.on("click", () => {
+          setHubHighlight(coords, catInfo?.color);
+        });
+
+        marker.on("popupopen", () => {
+          setHubHighlight(coords, catInfo?.color);
+          centerMapOnHub(coords);
+        });
+
+        marker.on("popupclose", () => {
+          removeHubHighlight();
         });
 
         marker.addTo(hubsLayer);
@@ -1040,24 +1177,33 @@ export default function RouteDetail() {
         console.warn("Marker bind error:", err);
       }
     });
-  }, [visibleWellnessHubs, activeFilters, getCategoryInfo, navigate]);
+  }, [
+    displayedWellnessHubs,
+    isEmergencyMode,
+    activeFilters,
+    getCategoryInfo,
+    navigate,
+    setHubHighlight,
+    removeHubHighlight,
+    centerMapOnHub,
+  ]);
 
   const handleToggleFilter = (catId) => {
     setActiveFilters((prev) => ({ ...prev, [catId]: !prev[catId] }));
   };
 
-  const handleShowAllCategories = () => {
-    const nextFilters = availableCategories.reduce(
-      (acc, cat) => ({ ...acc, [cat.id]: true }),
-      {},
+  const isAllCategoriesActive = useMemo(() => {
+    return (
+      availableCategories.length > 0 &&
+      availableCategories.every((cat) => Boolean(activeFilters[cat.id]))
     );
-    setActiveFilters(nextFilters);
-  };
+  }, [availableCategories, activeFilters]);
 
-  const handleHideAllCategories = () => {
+  const handleToggleAllCategories = () => {
+    const shouldEnable = !isAllCategoriesActive;
     const nextFilters = availableCategories.reduce(
-      (acc, cat) => ({ ...acc, [cat.id]: false }),
-      {},
+      (acc, cat) => ({ ...acc, [cat.id]: shouldEnable }),
+      {}
     );
     setActiveFilters(nextFilters);
   };
@@ -1071,18 +1217,21 @@ export default function RouteDetail() {
 
   const handleFocusDistrict = (district) => {
     const map = mapRef.current;
-    const coords = extractLatLng(district);
     const mapContainer = mapContainerRef.current;
-    if (!map || !coords || !mapContainer) return;
+    if (!map || !mapContainer || !isMapReady(map, mapContainer)) return;
 
-    map.flyTo([coords.lat, coords.lng], 12, { animate: true, duration: 0.5 });
-    mapContainer.scrollIntoView({ behavior: "smooth", block: "center" });
+    const coords = extractLatLng(district);
+    if (!coords) return;
+
+    try {
+      map.setView([coords.lat, coords.lng], 12);
+    } catch { }
   };
 
   const handleFocusWellnessHub = (hub) => {
     const map = mapRef.current;
     const mapContainer = mapContainerRef.current;
-    if (!map || !mapContainer) return;
+    if (!map || !mapContainer || !isMapReady(map, mapContainer)) return;
 
     const coords = extractLatLng(hub);
     if (!coords) return;
@@ -1093,55 +1242,22 @@ export default function RouteDetail() {
 
     if (catInfo?.id && !activeFilters[catInfo.id]) {
       setActiveFilters((cur) => ({ ...cur, [catInfo.id]: true }));
+    }
+
+    try {
       map.setView([coords.lat, coords.lng], 13, { animate: false });
-      mapContainer.scrollIntoView({ behavior: "smooth", block: "center" });
-      return;
-    }
-
-    map.setView([coords.lat, coords.lng], 13, { animate: false });
-
-    if (hubHighlightRef.current) {
-      try {
-        map.removeLayer(hubHighlightRef.current);
-      } catch {}
-      hubHighlightRef.current = null;
-    }
-
-    const highlight = L.circleMarker([coords.lat, coords.lng], {
-      radius: 25,
-      color: catInfo?.color || "#795548",
-      weight: 4,
-      opacity: 0.95,
-      fillColor: catInfo?.color || "#795548",
-      fillOpacity: 0.1,
-      interactive: false,
-      className: "route-detail-hub-highlight",
-    }).addTo(map);
-
-    hubHighlightRef.current = highlight;
-    mapContainer.scrollIntoView({ behavior: "smooth", block: "center" });
-
-    if (!marker) return;
-
-    setTimeout(() => {
-      marker.openPopup();
-      setTimeout(() => {
-        if (!mapRef.current) return;
-        const mapSize = map.getSize();
-        const markerPoint = map.latLngToContainerPoint([
-          coords.lat,
-          coords.lng,
-        ]);
-
-        const targetPoint = L.point(
-          mapSize.x * 0.5,
-          Math.max(120, mapSize.y - 42),
-        );
-
-        const offset = markerPoint.subtract(targetPoint);
-        map.panBy(offset, { animate: true, duration: 0.35 });
-      }, 100);
-    }, 250);
+      setHubHighlight(coords, catInfo?.color);
+      if (marker) {
+        setTimeout(() => {
+          try {
+            if (mapRef.current && isMapReady(mapRef.current, mapContainerRef.current)) {
+              marker.openPopup();
+              centerMapOnHub(coords);
+            }
+          } catch { }
+        }, 150);
+      }
+    } catch { }
   };
 
   if (loading) {
@@ -1159,19 +1275,19 @@ export default function RouteDetail() {
       <main className="route-detail-page">
         <div className="route-detail-container">
           <section className="route-detail-state">
-            <CircleAlert />
+            <CircleAlert size={48} />
             <h1>ไม่สามารถแสดงเส้นทางได้</h1>
             <p>{error || "ไม่พบข้อมูลเส้นทาง"}</p>
             <div className="route-detail-state__actions">
               <button
                 type="button"
-                onClick={() => loadRouteDetail(true)}
+                onClick={() => loadRouteDetail()}
               >
-                <RefreshCw />
+                <RefreshCw size={16} />
                 ลองใหม่
               </button>
               <Link to="/">
-                <ArrowLeft /> กลับหน้าแรก
+                <ArrowLeft size={16} /> กลับหน้าแรก
               </Link>
             </div>
           </section>
@@ -1182,69 +1298,10 @@ export default function RouteDetail() {
 
   return (
     <main className="route-detail-page">
-      <header className="route-detail-hero">
-        <div className="route-detail-container">
-          <Link to="/" className="route-detail-back">
-            <ArrowLeft /> กลับหน้าแรก
-          </Link>
-          <p className="route-detail-eyebrow">WELLNESS TOURISM ROUTE</p>
-          <h1>{routeData.routeName}</h1>
-          {routeData.routeDescription && (
-            <p className="route-detail-hero__description">
-              {routeData.routeDescription}
-            </p>
-          )}
-
-          {/* รายการ Categories ของ Route (กรอง EM ออก และใช้ชื่อจาก getCategoryStyle ให้เหมือนหน้า Home 100%) */}
-          {Array.isArray(routeData.categories) &&
-            routeData.categories.length > 0 && (
-              <div
-                className="route-detail-categories"
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: "8px",
-                  marginTop: "16px",
-                  marginBottom: "8px",
-                }}
-              >
-                {routeData.categories
-                  .filter((category) => {
-                    const categoryId = String(category?.categoryId || "")
-                      .trim()
-                      .toUpperCase();
-                    return !categoryId.startsWith("EM");
-                  })
-                  .map((category, index) => {
-                    const categoryStyle = getCategoryStyle(category.categoryId);
-                    const displayName =
-                      categoryStyle?.name || category.categoryName || "อื่นๆ";
-                    const displayColor = categoryStyle?.color || "#64748B";
-
-                    return (
-                      <span
-                        key={category.categoryId || index}
-                        className="route-detail-category-badge"
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          padding: "4px 12px",
-                          borderRadius: "9999px",
-                          fontSize: "13px",
-                          fontWeight: "500",
-                          backgroundColor: `${displayColor}15`,
-                          color: displayColor,
-                          border: `1px solid ${displayColor}30`,
-                        }}
-                      >
-                        {displayName}
-                      </span>
-                    );
-                  })}
-              </div>
-            )}
-        </div>
-      </header>
+      <RouteHeroHeader
+        routeName={routeData.routeName}
+        routeDescription={routeData.routeDescription}
+      />
 
       <div className="route-detail-container route-detail-content">
         <section className="route-detail-section route-detail-section--explorer">
@@ -1255,363 +1312,122 @@ export default function RouteDetail() {
             </div>
           </div>
 
+          {/* 🌟 1. TOOLBAR & CONTROLS */}
+          <RouteMapToolbar
+            availableCategories={availableCategories}
+            activeFilters={activeFilters}
+            onToggleFilter={handleToggleFilter}
+            onToggleAllCategories={handleToggleAllCategories}
+            isAllCategoriesActive={isAllCategoriesActive}
+            districts={districts}
+            visibleDistrictIds={visibleDistrictIds}
+            isEditingDistricts={isEditingDistricts}
+            onToggleDistrictEdit={() => setIsEditingDistricts((c) => !c)}
+            onToggleDistrictVisibility={handleToggleDistrictVisibility}
+            onFocusDistrict={handleFocusDistrict}
+            isEmergencyMode={isEmergencyMode}
+            onToggleEmergencyMode={() => setIsEmergencyMode((prev) => !prev)}
+            isControlCollapsed={isControlCollapsed}
+            onToggleControlCollapsed={() => setIsControlCollapsed((c) => !c)}
+            onResetRouteView={handleResetRouteView}
+          />
+
           <div className="route-detail-explorer">
             <div className="route-detail-explorer__map">
               <div className="route-detail-map-workspace">
-                {availableCategories.length > 0 && (
-                  <div
-                    className={`route-detail-map-toolbar ${
-                      isControlCollapsed ? "route-detail-map-toolbar--collapsed" : ""
-                    }`}
+                <div className="route-detail-map-card" style={{ position: "relative" }}>
+                  {/* 📍 ปุ่มลอยมุมขวาบนของแผนที่ */}
+                  <button
+                    type="button"
+                    onClick={() => setShowLegendModal(true)}
+                    style={{
+                      position: "absolute",
+                      top: "14px",
+                      right: "14px",
+                      zIndex: 500,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "6px",
+                      padding: "7px 14px",
+                      backgroundColor: "#ffffff",
+                      color: "#076653",
+                      border: "1.5px solid #076653",
+                      borderRadius: "10px",
+                      fontSize: "13px",
+                      fontWeight: "700",
+                      cursor: "pointer",
+                      boxShadow: "0 2px 8px rgba(0,0,0,0.12)",
+                      transition: "all 0.2s ease"
+                    }}
+                    title="คำอธิบายสัญลักษณ์หมุด"
                   >
-                    {/* 🌟 1. UNIFIED TOOLBAR HEADER */}
-                    <div className="route-detail-map-toolbar__header">
-                      <div className="route-detail-map-toolbar__title-area">
-                        <div className="route-detail-map-toolbar__icon">
-                          <SlidersHorizontal size={17} />
-                        </div>
-                        <div>
-                          <h3 className="route-detail-map-toolbar__title">
-                            ตัวกรอง & แผนที่เส้นทาง
-                          </h3>
-                          <span className="route-detail-map-toolbar__subtitle">
-                            แสดง{" "}
-                            {
-                              Object.values(activeFilters).filter(Boolean)
-                                .length
-                            }
-                            /{availableCategories.length} หมวดหมู่
-                          </span>
-                        </div>
-                      </div>
+                    <Info size={15} />
+                    <span>คำอธิบายสัญลักษณ์หมุด</span>
+                  </button>
 
-                      <div className="route-detail-map-actions">
-                        <button
-                          type="button"
-                          className="route-detail-map-action route-detail-map-action--primary"
-                          onClick={handleResetRouteView}
-                          title="รีเซ็ตและซูมแสดงเส้นทางทั้งหมด"
-                        >
-                          <Maximize2 size={15} />
-                          <span>ดูเส้นทางทั้งหมด</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          className={`route-detail-map-action route-detail-map-action--toggle ${
-                            isControlCollapsed ? "active" : ""
-                          }`}
-                          onClick={() => setIsControlCollapsed((c) => !c)}
-                          title={
-                            isControlCollapsed
-                              ? "ขยายแถบตัวกรอง"
-                              : "ยุบแถบตัวกรอง"
-                          }
-                        >
-                          {isControlCollapsed ? (
-                            <>
-                              <ChevronDown size={16} />
-                              <span>แสดงตัวกรอง</span>
-                            </>
-                          ) : (
-                            <>
-                              <ChevronUp size={16} />
-                              <span>ยุบตัวกรอง</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* 🌟 2. COLLAPSIBLE TOOLBAR BODY */}
-                    {!isControlCollapsed && (
-                      <div className="route-detail-map-toolbar__body">
-                        {/* Section A: หมวดหมู่สถานประกอบการ */}
-                        <div className="route-detail-filter-section">
-                          <div className="route-detail-filter-header">
-                            <span className="route-detail-filter-label">
-                              <Filter size={13} /> หมวดหมู่สถานประกอบการ
-                            </span>
-                            <div className="route-detail-filter-quick-btns">
-                              <button
-                                type="button"
-                                className="route-detail-btn-subtle"
-                                onClick={handleShowAllCategories}
-                              >
-                                <Eye size={13} /> แสดงทั้งหมด
-                              </button>
-                              <button
-                                type="button"
-                                className="route-detail-btn-subtle"
-                                onClick={handleHideAllCategories}
-                              >
-                                <EyeOff size={13} /> ซ่อนทั้งหมด
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="route-detail-filter-list">
-                            {availableCategories.map((cat) => {
-                              const isChecked = !!activeFilters[cat.id];
-                              return (
-                                <label
-                                  key={cat.id}
-                                  className={`route-detail-filter-chip ${
-                                    isChecked ? "active" : ""
-                                  }`}
-                                  style={{
-                                    "--route-category-color": cat.color,
-                                    "--route-category-background": `${cat.color}15`,
-                                  }}
-                                >
-                                  <input
-                                    type="checkbox"
-                                    checked={isChecked}
-                                    onChange={() => handleToggleFilter(cat.id)}
-                                    style={{ accentColor: cat.color }}
-                                  />
-                                  <span>{cat.name}</span>
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        {/* Section B: ลำดับอำเภอในเส้นทาง */}
-                        {districts.length > 0 && (
-                          <div className="route-detail-districts-row">
-                            <div className="route-detail-districts-header">
-                              <div className="route-detail-districts-heading">
-                                <Layers size={13} />
-                                <span className="route-detail-districts-title">
-                                  ลำดับอำเภอในเส้นทาง
-                                </span>
-                              </div>
-
-                              <button
-                                type="button"
-                                className={`route-detail-district-edit ${
-                                  isEditingDistricts ? "active" : ""
-                                }`}
-                                onClick={() => setIsEditingDistricts((c) => !c)}
-                              >
-                                <Pencil size={13} aria-hidden="true" />
-                                <span>
-                                  {isEditingDistricts
-                                    ? "เสร็จสิ้น"
-                                    : "แก้ไขเส้นทาง"}
-                                </span>
-                              </button>
-                            </div>
-
-                            {isEditingDistricts && (
-                              <p className="route-detail-districts-help">
-                                เลือกอำเภอที่ต้องการแสดงบนแผนที่
-                                หมุดและเส้นทางจะปรับตามรายการที่เลือก
-                              </p>
-                            )}
-
-                            <div
-                              className="route-detail-districts-scroll"
-                              role="list"
-                            >
-                              {districts.map((district, idx) => {
-                                const order = district.orderNumber || idx + 1;
-                                const name =
-                                  district.districtName ||
-                                  district.district?.districtName ||
-                                  "";
-                                const districtKey = String(
-                                  district.districtId ?? `district-${idx}`,
-                                );
-                                const isDistrictVisible =
-                                  visibleDistrictIds.includes(districtKey);
-
-                                return (
-                                  <div
-                                    className={`route-detail-district-item ${
-                                      !isDistrictVisible
-                                        ? "route-detail-district-item--hidden"
-                                        : ""
-                                    }`}
-                                    key={`${
-                                      district.districtId || idx
-                                    }-${order}`}
-                                    role="listitem"
-                                  >
-                                    <div
-                                      className={`route-detail-district-chip-wrapper ${
-                                        isEditingDistricts
-                                          ? "route-detail-district-chip-wrapper--editing"
-                                          : ""
-                                      }`}
-                                    >
-                                      {isEditingDistricts && (
-                                        <label
-                                          className="route-detail-district-toggle"
-                                          title={`${
-                                            isDistrictVisible ? "ซ่อน" : "แสดง"
-                                          } อ. ${name}`}
-                                        >
-                                          <input
-                                            type="checkbox"
-                                            checked={isDistrictVisible}
-                                            onChange={() =>
-                                              handleToggleDistrictVisibility(
-                                                district,
-                                                idx,
-                                              )
-                                            }
-                                          />
-                                          <span
-                                            className="route-detail-district-checkbox"
-                                            aria-hidden="true"
-                                          />
-                                        </label>
-                                      )}
-
-                                      <button
-                                        type="button"
-                                        className="route-detail-district-chip"
-                                        onClick={() =>
-                                          handleFocusDistrict(district)
-                                        }
-                                      >
-                                        <span className="route-detail-district-number">
-                                          {order}
-                                        </span>
-                                        <span className="route-detail-district-name">
-                                          อ. {name}
-                                        </span>
-                                      </button>
-                                    </div>
-
-                                    {idx < districts.length - 1 && (
-                                      <span
-                                        className="route-detail-district-arrow"
-                                        aria-hidden="true"
-                                      >
-                                        →
-                                      </span>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                <div className="route-detail-map-card">
                   <div ref={mapContainerRef} className="route-detail-map" />
                 </div>
-
-                <aside className="route-detail-legend">
-                  <div className="route-detail-legend__header">
-                    <h3>คำอธิบายสัญลักษณ์</h3>
-                  </div>
-                  <div className="route-detail-legend__list">
-                    <div className="route-detail-legend__item">
-                      <span className="route-detail-legend__marker-district" />
-                      <p>อำเภอตามลำดับเส้นทาง</p>
-                    </div>
-
-                    {availableCategories.map((cat) => (
-                      <div key={cat.id} className="route-detail-legend__item">
-                        <span
-                          style={{
-                            width: "12px",
-                            height: "12px",
-                            borderRadius: "50%",
-                            background: cat.color,
-                            display: "inline-block",
-                          }}
-                        />
-                        <p>{cat.name}</p>
-                      </div>
-                    ))}
-                  </div>
-                </aside>
               </div>
             </div>
 
             <div className="route-detail-explorer__places">
-              <div className="route-detail-explorer__places-header">
+              <div
+                className={`route-detail-explorer__places-header ${
+                  isEmergencyMode ? "route-detail-explorer__places-header--emergency" : ""
+                }`}
+              >
                 <div>
-                  <p>WELLNESS PLACES</p>
-                  <h2>สถานประกอบการในเส้นทาง</h2>
-                  <span>เลือกสถานประกอบการเพื่อดูรายละเอียดเพิ่มเติม</span>
+                  <p>
+                    {isEmergencyMode ? "EMERGENCY & SKY DOCTOR" : "WELLNESS PLACES"}
+                  </p>
+                  <h2>
+                    {isEmergencyMode ? "จุดบริการฉุกเฉิน & Sky Doctor" : "สถานประกอบการในเส้นทาง"}
+                  </h2>
+                  <span>
+                    {isEmergencyMode
+                      ? "แสดงจุดแพทย์ทางอากาศ โรงพยาบาล และหน่วยกู้ภัยในพื้นที่"
+                      : "เลือกสถานประกอบการเพื่อดูรายละเอียดเพิ่มเติม"}
+                  </span>
                 </div>
-                <span className="route-detail-explorer__places-count">
-                  {visibleWellnessHubs.length} แห่ง
+                <span
+                  className={`route-detail-explorer__places-count ${
+                    isEmergencyMode ? "route-detail-explorer__places-count--emergency" : ""
+                  }`}
+                >
+                  {displayedWellnessHubs.length} {isEmergencyMode ? "จุด" : "แห่ง"}
                 </span>
               </div>
 
-
-
               <div className="route-detail-explorer__places-scroll">
-                {visibleWellnessHubs.length > 0 ? (
+                {displayedWellnessHubs.length > 0 ? (
                   <div className="route-detail-hub-grid">
-                    {visibleWellnessHubs.map((hub) => {
+                    {displayedWellnessHubs.map((hub) => {
                       const catInfo = getCategoryInfo(hub);
+                      const isSkyDoc = Boolean(hub.isSkyDoctor || catInfo.id === "SKY_DOCTOR");
+                      const isEmergencyItem = isSkyDoc || catInfo.id === "HOSPITAL" || catInfo.id === "RESCUE";
+
                       return (
-                        <article
+                        <RouteHubCard
                           key={hub.licenseId || hub.wellnessHubId}
-                          className="route-detail-hub-card"
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => handleFocusWellnessHub(hub)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              handleFocusWellnessHub(hub);
-                            }
-                          }}
-                        >
-                          <div className="route-detail-hub-card__category">
-                            <img
-                              src={getCategoryMarkerImage(hub)}
-                              alt={hub.categoryName || catInfo.name}
-                              className="route-detail-hub-card__category-pin"
-                              loading="lazy"
-                            />
-                            <p>{hub.categoryName || catInfo.name}</p>
-                          </div>
-
-                          <h3>{hub.wellnessHubName}</h3>
-
-                          {(hub.districtName || hub.district?.districtName) && (
-                            <p className="route-detail-hub-card__location">
-                              <MapPin /> อ.{" "}
-                              {hub.districtName || hub.district?.districtName}
-                            </p>
-                          )}
-
-                          {hub.wellnessHubDescription && (
-                            <p className="route-detail-hub-card__description">
-                              {hub.wellnessHubDescription}
-                            </p>
-                          )}
-
-                          <div className="route-detail-hub-card__focus">
-                            <span className="route-detail-hub-card__focus-icon">
-                              <MapPin aria-hidden="true" />
-                            </span>
-                            <span>ดูตำแหน่งบนแผนที่</span>
-                          </div>
-                        </article>
+                          hub={hub}
+                          catInfo={catInfo}
+                          isSkyDoc={isSkyDoc}
+                          isEmergencyItem={isEmergencyItem}
+                          onFocusHub={handleFocusWellnessHub}
+                        />
                       );
                     })}
                   </div>
                 ) : (
                   <div className="route-detail-empty">
-                    <Store />
-                    <h3>ยังไม่มีสถานประกอบการ</h3>
+                    <Store size={36} />
+                    <h3>
+                      {isEmergencyMode ? "ไม่พบจุดฉุกเฉิน" : "ยังไม่มีสถานประกอบการ"}
+                    </h3>
                     <p>
-                      ไม่พบสถานประกอบการที่ตรงกับอำเภอและหมวดหมู่ของเส้นทางนี้
+                      {isEmergencyMode
+                        ? "ไม่พบข้อมูลจุดฉุกเฉินหรือ Sky Doctor ในเส้นทางนี้"
+                        : "ไม่พบสถานประกอบการที่ตรงกับอำเภอและหมวดหมู่ของเส้นทางนี้"}
                     </p>
                   </div>
                 )}
@@ -1620,6 +1436,13 @@ export default function RouteDetail() {
           </div>
         </section>
       </div>
+
+      {/* 📌 Pop-up Modal แสดงคำอธิบายสัญลักษณ์หมุด */}
+      <MapLegendModal
+        isOpen={showLegendModal}
+        onClose={() => setShowLegendModal(false)}
+        categories={availableCategories}
+      />
     </main>
   );
 }

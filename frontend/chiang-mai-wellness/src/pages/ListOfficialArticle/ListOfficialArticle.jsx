@@ -19,17 +19,42 @@ import {
 
 import "./ListOfficialArticle.css";
 import AdminSidebar from "../../Components/AdminSidebar/AdminSidebar";
+import AdminStatusModal from "../../Components/AdminStatusModal/AdminStatusModal";
+import { clearArticleListCache } from "../ArticleList/ArticleList";
+import { clearArticleDetailCache } from "../ArticleDetail/ArticleDetail";
 
 const API_URL = "http://localhost:8080/api/articles";
 const ROWS_PER_PAGE = 10;
+
+// In-Memory Cache เพื่อให้เปิดหน้ารายการบทความฝั่ง Admin ได้ทันทีใน 0ms
+let adminArticlesCache = null;
+
+export const setAdminArticlesCache = (data) => {
+  adminArticlesCache = data;
+};
+
+export const clearAdminArticleCache = () => {
+  adminArticlesCache = null;
+};
+
+const SYSTEM_CATEGORIES = [
+  "ข่าวประชาสัมพันธ์",
+  "กิจกรรมสุขภาพ",
+  "โปรโมชั่น",
+  "บทความสุขภาพ",
+];
 
 function ListOfficialArticle() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [articles, setArticles] = useState([]);
+  const [articles, setArticles] = useState(() =>
+    Array.isArray(adminArticlesCache) ? adminArticlesCache : [],
+  );
   const [adminName, setAdminName] = useState("Admin");
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(
+    () => !Array.isArray(adminArticlesCache),
+  );
 
   // State สำหรับ Popup ยืนยันลบ
   const [deletingId, setDeletingId] = useState(null);
@@ -40,9 +65,11 @@ function ListOfficialArticle() {
   const [selectedCategory, setSelectedCategory] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
 
-  const [toast, setToast] = useState({
-    show: false,
-    type: "",
+  // Status Modal State
+  const [statusModal, setStatusModal] = useState({
+    isOpen: false,
+    type: "success",
+    title: "",
     message: "",
   });
 
@@ -53,64 +80,51 @@ function ListOfficialArticle() {
       setAdminName(storedAdminName);
     }
 
-    loadArticles();
+    loadArticles("", "");
   }, []);
 
-  useEffect(() => {
-    if (!location.state?.showToast) {
-      return;
+  const loadArticles = async (
+    keyword = searchQuery,
+    category = selectedCategory,
+    forceRefresh = false,
+  ) => {
+    const isDefaultFilter = !keyword && !category;
+
+    if (Array.isArray(adminArticlesCache) && isDefaultFilter && !forceRefresh) {
+      setArticles(adminArticlesCache);
+      setIsLoading(false);
+    } else {
+      setIsLoading(true);
     }
 
-    setToast({
-      show: true,
-      type: location.state.toastType || "success",
-      message: location.state.toastMessage || "ดำเนินการเกี่ยวกับบทความสำเร็จ",
-    });
-
-    navigate(location.pathname, {
-      replace: true,
-      state: {},
-    });
-
-    const timer = window.setTimeout(() => {
-      setToast({
-        show: false,
-        type: "",
-        message: "",
-      });
-    }, 4000);
-
-    return () => window.clearTimeout(timer);
-  }, [location.state, location.pathname, navigate]);
-
-  const showToast = (type, message) => {
-    setToast({
-      show: true,
-      type,
-      message,
-    });
-
-    window.setTimeout(() => {
-      setToast({
-        show: false,
-        type: "",
-        message: "",
-      });
-    }, 4000);
-  };
-
-  const loadArticles = async () => {
-    setIsLoading(true);
-
     try {
-      const response = await axios.get(API_URL);
+      const params = {};
+      if (keyword && keyword.trim()) {
+        params.keyword = keyword.trim();
+      }
+      if (category && category.trim()) {
+        params.category = category.trim();
+      }
 
-      setArticles(Array.isArray(response.data) ? response.data : []);
+      const response = await axios.get(API_URL, { params });
+      const data = Array.isArray(response.data) ? response.data : [];
+
+      if (isDefaultFilter) {
+        adminArticlesCache = data;
+      }
+
+      setArticles(data);
     } catch (error) {
       console.error("ไม่สามารถโหลดรายการบทความได้", error);
-      setArticles([]);
-
-      showToast("error", "ไม่สามารถโหลดข้อมูลบทความจากระบบได้");
+      if (!adminArticlesCache) {
+        setArticles([]);
+      }
+      setStatusModal({
+        isOpen: true,
+        type: "error",
+        title: "เกิดข้อผิดพลาด",
+        message: "ไม่สามารถโหลดข้อมูลบทความจากระบบได้",
+      });
     } finally {
       setIsLoading(false);
     }
@@ -118,12 +132,20 @@ function ListOfficialArticle() {
 
   const handleSearch = () => {
     setCurrentPage(1);
+    loadArticles(searchQuery, selectedCategory);
+  };
+
+  const handleCategoryChange = (newCategory) => {
+    setSelectedCategory(newCategory);
+    setCurrentPage(1);
+    loadArticles(searchQuery, newCategory);
   };
 
   const handleResetFilter = () => {
     setSearchQuery("");
     setSelectedCategory("");
     setCurrentPage(1);
+    loadArticles("", "", true);
   };
 
   const handleLogout = () => {
@@ -147,6 +169,15 @@ function ListOfficialArticle() {
     try {
       await axios.delete(`${API_URL}/${selectedArticle.articleId}`);
 
+      clearArticleListCache();
+      clearArticleDetailCache(selectedArticle.articleId);
+
+      if (Array.isArray(adminArticlesCache)) {
+        adminArticlesCache = adminArticlesCache.filter(
+          (item) => item.articleId !== selectedArticle.articleId,
+        );
+      }
+
       setArticles((previousArticles) =>
         previousArticles.filter(
           (item) => item.articleId !== selectedArticle.articleId,
@@ -156,62 +187,37 @@ function ListOfficialArticle() {
       setShowDeletePopup(false);
       setSelectedArticle(null);
 
-      showToast("success", "ลบบทความสำเร็จ");
+      setStatusModal({
+        isOpen: true,
+        type: "success",
+        title: "ลบบทความสำเร็จ",
+        message: "ลบบทความสำเร็จ",
+      });
     } catch (error) {
       console.error("ไม่สามารถลบบทความได้", error);
 
       setShowDeletePopup(false);
       setSelectedArticle(null);
 
-      showToast("error", "ไม่สามารถลบบทความได้กรุณาลองอีกครั้ง");
+      setStatusModal({
+        isOpen: true,
+        type: "error",
+        title: "ไม่สามารถลบบทความได้ กรุณาลองอีกครั้ง",
+        message: "ไม่สามารถลบบทความได้ กรุณาลองอีกครั้ง",
+      });
     } finally {
       setDeletingId(null);
     }
   };
 
-  const categories = useMemo(() => {
-    return [
-      ...new Set(
-        articles.map((article) => article.articleCategory).filter(Boolean),
-      ),
-    ];
-  }, [articles]);
-
-  const filteredArticles = useMemo(() => {
-    const normalizedSearch = searchQuery.trim().toLowerCase();
-
-    return articles
-      .filter((article) => {
-        const title = article.articleTitle?.toLowerCase() || "";
-
-        const author = article.author?.toLowerCase() || "";
-
-        const matchesSearch =
-          !normalizedSearch ||
-          title.includes(normalizedSearch) ||
-          author.includes(normalizedSearch);
-
-        const matchesCategory =
-          !selectedCategory || article.articleCategory === selectedCategory;
-
-        return matchesSearch && matchesCategory;
-      })
-      .sort((first, second) => {
-        const firstId = first.articleId || 0;
-        const secondId = second.articleId || 0;
-
-        return secondId - firstId;
-      });
-  }, [articles, searchQuery, selectedCategory]);
-
   const totalPages = Math.max(
     1,
-    Math.ceil(filteredArticles.length / ROWS_PER_PAGE),
+    Math.ceil(articles.length / ROWS_PER_PAGE),
   );
 
   const firstRowIndex = (currentPage - 1) * ROWS_PER_PAGE;
 
-  const currentRows = filteredArticles.slice(
+  const currentRows = articles.slice(
     firstRowIndex,
     firstRowIndex + ROWS_PER_PAGE,
   );
@@ -273,32 +279,6 @@ function ListOfficialArticle() {
 
   return (
     <div className="official-article-page">
-      {toast.show && (
-        <div className={`article-toast article-toast-${toast.type}`}>
-          <div className="article-toast-content">
-            <FontAwesomeIcon
-              icon={toast.type === "success" ? faCircleCheck : faCircleXmark}
-            />
-
-            <span>{toast.message}</span>
-          </div>
-
-          <button
-            type="button"
-            className="article-toast-close"
-            aria-label="ปิดข้อความแจ้งเตือน"
-            onClick={() =>
-              setToast({
-                show: false,
-                type: "",
-                message: "",
-              })
-            }
-          >
-            <FontAwesomeIcon icon={faXmark} />
-          </button>
-        </div>
-      )}
 
       {/* Popup ยืนยันลบ */}
       {showDeletePopup && selectedArticle && (
@@ -402,14 +382,11 @@ function ListOfficialArticle() {
             <select
               className="article-filter-select"
               value={selectedCategory}
-              onChange={(event) => {
-                setSelectedCategory(event.target.value);
-                setCurrentPage(1);
-              }}
+              onChange={(event) => handleCategoryChange(event.target.value)}
             >
               <option value="">-- หมวดหมู่ทั้งหมด --</option>
 
-              {categories.map((category) => (
+              {SYSTEM_CATEGORIES.map((category) => (
                 <option key={category} value={category}>
                   {category}
                 </option>
@@ -539,7 +516,7 @@ function ListOfficialArticle() {
                   <tr>
                     <td colSpan="8" className="official-article-empty">
                       <FontAwesomeIcon icon={faCircleExclamation} />
-                      ไม่พบข้อมูลบทความประชาสัมพันธ์
+                      ไม่พบบทความ
                     </td>
                   </tr>
                 )}
@@ -572,6 +549,19 @@ function ListOfficialArticle() {
           )}
         </div>
       </main>
+
+      <AdminStatusModal
+        isOpen={statusModal.isOpen}
+        type={statusModal.type}
+        title={statusModal.title}
+        message={statusModal.message}
+        onClose={() =>
+          setStatusModal((previous) => ({
+            ...previous,
+            isOpen: false,
+          }))
+        }
+      />
     </div>
   );
 }

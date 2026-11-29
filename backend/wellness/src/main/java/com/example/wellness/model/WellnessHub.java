@@ -1,8 +1,10 @@
 package com.example.wellness.model;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
@@ -13,27 +15,33 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "wellness_hubs")
+@Table(name = "wellness_hubs", indexes = {
+    @Index(name = "idx_wellness_hubs_status", columnList = "status"),
+    @Index(name = "idx_wellness_hubs_category", columnList = "category_id"),
+    @Index(name = "idx_wellness_hubs_district", columnList = "district_id"),
+    @Index(name = "idx_wellness_hubs_name", columnList = "wellness_hub_name")
+})
 @Data
 public class WellnessHub {
 
     @Id
-    @Column(name = "license_id")
-    private Integer licenseId; // ตรงกับ "เลขใบอนุญาตประกอบกิจการ" ในฟอร์ม
+    @Column(name = "license_id", length = 100)
+    private String licenseId; // ตรงกับ "เลขใบอนุญาตประกอบกิจการ" ในฟอร์ม
 
     @Column(name = "wellness_hub_name", nullable = false, length = 255)
     private String wellnessHubName;
 
-    @Column(name = "address", nullable = false, length = 255)
+    @Column(name = "address", length = 255)
     private String address;
 
     @Column(name = "contact_information", length = 255)
     private String contactInformation;
 
-    @Column(name = "google_maps_link", columnDefinition = "TEXT", nullable = false)
+    @Column(name = "google_maps_link", columnDefinition = "TEXT")
     private String googleMapsLink;
 
-    @Column(name = "password", length = 16)
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    @Column(name = "password", length = 100)
     private String password;
 
     @Column(name = "tel_information", length = 10)
@@ -42,13 +50,13 @@ public class WellnessHub {
     @Column(name = "username", length = 100)
     private String username;
 
-    @Column(name = "wellness_hub_description", length = 255)
+    @Column(name = "wellness_hub_description", columnDefinition = "TEXT")
     private String wellnessHubDescription;
 
-    @Column(name = "wellness_hub_img", columnDefinition = "TEXT")
+    @Column(name = "wellness_hub_img", columnDefinition = "LONGTEXT")
     private String wellnessHubImg;
 
-    @Column(name = "wellness_hub_gallery", columnDefinition = "TEXT")
+    @Column(name = "wellness_hub_gallery", columnDefinition = "LONGTEXT")
     private String wellnessHubGallery;
 
     @Column(name = "wellness_hub_latitude")

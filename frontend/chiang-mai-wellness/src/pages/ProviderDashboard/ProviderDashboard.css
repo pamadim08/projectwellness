@@ -1184,23 +1184,79 @@
   font-weight: 650;
 }
 
+.provider-dashboard-field-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.provider-dashboard-char-count {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+  white-space: nowrap;
+}
+
 .provider-dashboard-input-icon {
   position: relative;
   display: flex;
   align-items: center;
+  width: 100%;
 }
 
-.provider-dashboard-input-icon svg {
+.provider-dashboard-input-icon > svg {
   position: absolute;
   left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
   width: 18px;
   height: 18px;
   color: var(--provider-text-muted);
   pointer-events: none;
+  z-index: 2;
 }
 
 .provider-dashboard-input-icon input {
+  width: 100%;
   padding-left: 42px;
+  padding-right: 44px;
+}
+
+.provider-dashboard-password-toggle {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  z-index: 2;
+}
+
+.provider-dashboard-password-toggle:hover {
+  color: #076653;
+  background-color: #f1f5f9;
+}
+
+.provider-dashboard-password-toggle svg {
+  position: static !important;
+  transform: none !important;
+  width: 18px !important;
+  height: 18px !important;
+  color: currentColor !important;
+  pointer-events: auto !important;
 }
 
 .provider-dashboard-map-link {
@@ -1315,6 +1371,256 @@
 
 .provider-dashboard-switch input:checked+span::before {
   transform: translateX(22px);
+}
+
+/* Schedule Mode Selector Bar */
+.provider-dashboard-schedule-mode-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.provider-dashboard-schedule-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 14px 16px;
+  background: #ffffff;
+  border: 2px solid #e2e8f0;
+  border-radius: var(--provider-radius-lg, 12px);
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  position: relative;
+}
+
+.provider-dashboard-schedule-mode-btn svg {
+  color: #64748b;
+  margin-bottom: 6px;
+  transition: color 0.2s ease;
+}
+
+.provider-dashboard-schedule-mode-btn span {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--provider-ink-900, #0f172a);
+  margin-bottom: 2px;
+}
+
+.provider-dashboard-schedule-mode-btn small {
+  font-size: 11.5px;
+  color: var(--provider-text-muted, #64748b);
+  line-height: 1.35;
+}
+
+.provider-dashboard-schedule-mode-btn:hover {
+  border-color: #86efac;
+  background: #f8fafc;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+}
+
+.provider-dashboard-schedule-mode-btn.active {
+  border-color: #16a34a;
+  background: #f0fdf4;
+  box-shadow: 0 0 0 1px #16a34a, 0 4px 14px rgba(22, 163, 74, 0.12);
+}
+
+.provider-dashboard-schedule-mode-btn.active svg {
+  color: #16a34a;
+}
+
+.provider-dashboard-schedule-mode-btn.active span {
+  color: #14532d;
+}
+
+@media (max-width: 768px) {
+  .provider-dashboard-schedule-mode-bar {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+/* Same Hours Panel (Mode 1) */
+.provider-dashboard-same-hours-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px;
+  background: #fbfdfc;
+  border: 1px solid #e2e8f0;
+  border-radius: var(--provider-radius-xl, 16px);
+}
+
+.provider-dashboard-same-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.provider-dashboard-same-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.provider-dashboard-same-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--provider-ink-900, #0f172a);
+}
+
+.provider-dashboard-same-quick-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.provider-dashboard-quick-link-btn {
+  background: none;
+  border: none;
+  padding: 2px 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #16a34a;
+  cursor: pointer;
+  border-radius: 4px;
+  transition: all 0.15s ease;
+}
+
+.provider-dashboard-quick-link-btn:hover {
+  background: #dcfce7;
+  text-decoration: underline;
+}
+
+.provider-dashboard-link-sep {
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+/* Day Pills */
+.provider-dashboard-day-pills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+  gap: 8px;
+}
+
+.provider-dashboard-day-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 12px;
+  background: #ffffff;
+  border: 1.5px solid #cbd5e1;
+  border-radius: var(--provider-radius-md, 8px);
+  color: #475569;
+  font-size: 13px;
+  font-weight: 750;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  user-select: none;
+}
+
+.provider-dashboard-day-pill:hover {
+  border-color: #86efac;
+  background: #f8fafc;
+  color: #166534;
+}
+
+.provider-dashboard-day-pill--active {
+  border-color: #16a34a;
+  background: #16a34a;
+  color: #ffffff !important;
+  box-shadow: 0 2px 6px rgba(22, 163, 74, 0.25);
+}
+
+.provider-dashboard-day-pill-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 14px;
+}
+
+.provider-dashboard-day-pill-text {
+  font-size: 13px;
+}
+
+/* Same Time Box */
+.provider-dashboard-same-time-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: var(--provider-radius-lg, 12px);
+  width: fit-content;
+  max-width: 100%;
+}
+
+.provider-dashboard-same-time-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.provider-dashboard-same-time-field label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.provider-dashboard-same-time-field input[type="time"] {
+  padding: 8px 14px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 750;
+  color: #0f172a;
+  background: #f8fafc;
+  outline: none;
+  transition: all 0.2s ease;
+}
+
+.provider-dashboard-same-time-field input[type="time"]:focus {
+  border-color: #16a34a;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.15);
+}
+
+.provider-dashboard-same-time-arrow {
+  font-size: 14px;
+  font-weight: 800;
+  color: #94a3b8;
+  margin-top: 18px;
+}
+
+/* Live Summary */
+.provider-dashboard-same-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: var(--provider-radius-md, 8px);
+  color: #166534;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.provider-dashboard-same-summary svg {
+  color: #16a34a;
+  flex-shrink: 0;
+}
+
+.provider-dashboard-same-summary strong {
+  color: #14532d;
 }
 
 /* Hours Table */
@@ -1788,3 +2094,770 @@
     align-items: flex-start;
   }
 }
+
+/* ==========================================================================
+   DYNAMIC CERTIFICATE INPUTS & DISPLAY
+   ========================================================================== */
+
+.provider-dashboard-field-full {
+  grid-column: 1 / -1;
+}
+
+.provider-dashboard-cert-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.provider-dashboard-cert-header label {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--provider-text-primary);
+  margin: 0;
+}
+
+.provider-dashboard-btn-add-cert {
+  background-color: var(--provider-green-600);
+  color: #ffffff;
+  border: none;
+  padding: 6px 14px;
+  border-radius: var(--provider-radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.1s ease;
+}
+
+.provider-dashboard-btn-add-cert:hover {
+  background-color: var(--provider-green-700);
+  transform: translateY(-1px);
+}
+
+.provider-dashboard-cert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.provider-dashboard-cert-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.provider-dashboard-cert-row input {
+  flex: 1;
+  width: 100%;
+  border: 1px solid var(--provider-border-soft);
+  padding: 10px 14px;
+  border-radius: var(--provider-radius-sm);
+  font-size: 14px;
+  background-color: #ffffff;
+  outline: none;
+  transition: border-color 0.2s ease;
+}
+
+.provider-dashboard-cert-row input:focus {
+  border-color: var(--provider-green-500);
+}
+
+.provider-dashboard-btn-del-cert {
+  background-color: var(--provider-danger-soft);
+  color: var(--provider-danger);
+  border: 1px solid var(--provider-danger-border);
+  padding: 8px 14px;
+  border-radius: var(--provider-radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.provider-dashboard-btn-del-cert:hover {
+  background-color: #fee2e2;
+  color: #b91c1c;
+}
+
+.provider-dashboard-cert-view-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.provider-dashboard-cert-view-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: #14532d;
+  line-height: 1.4;
+  padding: 6px 14px;
+  background-color: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-left: 3px solid var(--provider-green-500);
+  border-radius: var(--provider-radius-sm);
+  width: fit-content;
+}
+
+.provider-dashboard-cert-view-item svg {
+  color: var(--provider-green-600);
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   ENHANCED UX/UI ELEMENTS: PREVIEW, HOURS TABLE, LIGHTBOX & ZOOM
+   ========================================================================== */
+
+/* Topbar Preview Button */
+.provider-dashboard-button--preview {
+  color: #076653 !important;
+  background: #f0fdf4 !important;
+  border: 1.5px solid #86efac !important;
+  box-shadow: 0 2px 6px rgba(7, 102, 83, 0.08);
+}
+
+.provider-dashboard-button--preview:hover:not(:disabled) {
+  background: #dcfce7 !important;
+  border-color: #4ade80 !important;
+  color: #054c3e !important;
+  transform: translateY(-1px);
+}
+
+/* Sidebar Media Action */
+.provider-dashboard-media-action {
+  padding: 10px 14px;
+  background: #f8faf9;
+  border-top: 1px solid var(--provider-border);
+}
+
+.provider-dashboard-media-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--provider-green-600);
+  font-size: 12.5px;
+  font-weight: 750;
+  text-decoration: none;
+  padding: 6px 10px;
+  border-radius: var(--provider-radius-sm);
+  background: #ffffff;
+  border: 1px solid #e2e8e4;
+  transition: all 0.2s ease;
+}
+
+.provider-dashboard-media-link:hover {
+  background: #f0fdf4;
+  border-color: var(--provider-green-500);
+  color: var(--provider-green-700);
+}
+
+/* Coordinates Badge */
+.provider-dashboard-coord-badge {
+  padding: 12px 14px;
+  background: #f8faf9;
+  border: 1px solid #eef3f0;
+  border-radius: var(--provider-radius-md);
+  display: flex;
+  flex-direction: column;
+}
+
+.provider-dashboard-coord-badge span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--provider-text-muted);
+  margin-bottom: 2px;
+}
+
+.provider-dashboard-coord-badge strong {
+  font-size: 13px;
+  color: var(--provider-green-700);
+  font-family: monospace;
+}
+
+/* Clickable Phone Link */
+.provider-dashboard-tel-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--provider-green-700);
+  text-decoration: none;
+  font-weight: 750;
+  transition: color 0.2s;
+}
+
+.provider-dashboard-tel-link:hover {
+  color: var(--provider-green-500);
+  text-decoration: underline;
+}
+
+/* View Mode Real DB Tag */
+.provider-dashboard-view-mode-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 99px;
+  color: #15803d;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Hours Table (Vertical Layout in View Mode) */
+.provider-dashboard-hours-table {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.provider-dashboard-hours-item {
+  display: grid;
+  grid-template-columns: 180px 120px 1fr;
+  align-items: center;
+  padding: 12px 20px;
+  background: #ffffff;
+  border: 1px solid #edf3ef;
+  border-left: 4px solid #cbd5e1;
+  border-radius: var(--provider-radius-md);
+  transition: all 0.2s ease;
+}
+
+.provider-dashboard-hours-item--open {
+  border-color: #d1fae5;
+  border-left: 4px solid #16a34a;
+  background: #fbfdfc;
+}
+
+.provider-dashboard-hours-item--closed {
+  opacity: 0.75;
+  background: #f9fafb;
+  border-color: #e2e8f0;
+  border-left: 4px solid #94a3b8;
+}
+
+.provider-dashboard-hours-day {
+  font-size: 14px;
+  font-weight: 750;
+  color: var(--provider-ink-900);
+}
+
+.provider-dashboard-status-tag {
+  font-size: 11.5px;
+  font-weight: 750;
+  padding: 3px 10px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+}
+
+.provider-dashboard-status-tag--open {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+}
+
+.provider-dashboard-status-tag--closed {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #e2e8f0;
+}
+
+.provider-dashboard-hours-time {
+  font-size: 13.5px;
+  font-weight: 750;
+  color: var(--provider-green-700);
+  text-align: right;
+  font-feature-settings: "tnum";
+}
+
+.provider-dashboard-hours-item--closed .provider-dashboard-hours-time {
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .provider-dashboard-hours-item {
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+
+  .provider-dashboard-hours-time {
+    grid-column: 1 / -1;
+    text-align: left;
+    margin-top: 2px;
+  }
+}
+
+/* Image Zoom & Hover Effects */
+.provider-dashboard-image-zoom-hint {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 23, 19, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  backdrop-filter: blur(2px);
+}
+
+.provider-dashboard-image-frame:hover .provider-dashboard-image-zoom-hint,
+.provider-dashboard-view-image-frame:hover .provider-dashboard-image-zoom-hint {
+  opacity: 1;
+}
+
+.provider-dashboard-view-image-frame {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--provider-radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--provider-border);
+  cursor: pointer;
+}
+
+.provider-dashboard-view-image-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.provider-dashboard-gallery-zoom-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 23, 19, 0.45);
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.provider-dashboard-gallery-item:hover .provider-dashboard-gallery-zoom-overlay {
+  opacity: 1;
+}
+
+/* Image Lightbox Modal */
+.provider-dashboard-lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: rgba(4, 23, 19, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: grid;
+  place-items: center;
+  padding: 30px;
+  animation: providerFadeIn 0.25s ease;
+}
+
+.provider-dashboard-lightbox-content {
+  position: relative;
+  max-width: min(92vw, 1100px);
+  max-height: min(90vh, 800px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.provider-dashboard-lightbox-content img {
+  max-width: 100%;
+  max-height: 85vh;
+  object-fit: contain;
+  border-radius: var(--provider-radius-md);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.provider-dashboard-lightbox-close {
+  position: absolute;
+  top: -44px;
+  right: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.provider-dashboard-lightbox-close:hover {
+  background: rgba(255, 255, 255, 0.35);
+  transform: scale(1.1);
+}
+
+/* ==========================================================================
+   ACCOUNT & PASSWORD SECURITY STYLES
+   ========================================================================== */
+
+.provider-dashboard-input-icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.provider-dashboard-input-icon > svg {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  color: #64748b;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.provider-dashboard-input-icon input {
+  width: 100% !important;
+  height: 46px !important;
+  padding-left: 44px !important;
+  padding-right: 46px !important;
+  box-sizing: border-box !important;
+}
+
+.provider-dashboard-password-toggle {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  background: transparent;
+  border: 0;
+  color: #64748b;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border-radius: 6px;
+  transition: color 0.2s, background-color 0.2s;
+  z-index: 2;
+}
+
+.provider-dashboard-password-toggle:hover {
+  color: var(--provider-green-600);
+  background-color: #f1f5f9;
+}
+
+.provider-dashboard-inline-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 750;
+  color: #076653;
+  background: #e6f6ee;
+  border: 1px solid #bce7d4;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.provider-dashboard-inline-edit-btn:hover {
+  background: #076653;
+  color: #ffffff;
+  border-color: #076653;
+}
+
+/* Password Display Box and Change Password UI */
+.provider-dashboard-password-display-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background-color: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  border-radius: var(--provider-radius-sm);
+  min-height: 48px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.provider-dashboard-password-display-box:focus-within {
+  border-color: #076653;
+  box-shadow: 0 0 0 3px rgba(7, 102, 83, 0.12);
+}
+
+.provider-dashboard-password-display-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #334155;
+  font-size: 14px;
+  min-width: 0;
+}
+
+.provider-dashboard-password-display-content svg {
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.provider-dashboard-password-text {
+  font-weight: 600;
+  letter-spacing: 1.5px;
+  color: #1e293b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.provider-dashboard-password-toggle-btn {
+  background: none;
+  border: none;
+  color: #64748b;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  border-radius: 6px;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.provider-dashboard-password-toggle-btn:hover {
+  color: #076653;
+  background-color: #e2e8f0;
+}
+
+.provider-dashboard-password-toggle-btn:active {
+  transform: scale(0.95);
+}
+
+.provider-dashboard-change-pwd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #076653;
+  background: #e6f6ee;
+  border: 1px solid #bce7d4;
+  border-radius: var(--provider-radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.provider-dashboard-change-pwd-btn:hover {
+  background: #076653;
+  color: #ffffff;
+  border-color: #076653;
+  box-shadow: 0 4px 12px rgba(7, 102, 83, 0.25);
+  transform: translateY(-1px);
+}
+
+.provider-dashboard-change-pwd-btn:active {
+  transform: translateY(0);
+}
+
+.provider-dashboard-view-password-cell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 16px;
+}
+
+.provider-dashboard-view-password-masked {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  color: #1e293b;
+  letter-spacing: 1px;
+}
+
+.provider-dashboard-view-password-masked svg {
+  color: #64748b;
+}
+
+/* Password Modal Form */
+.provider-dashboard-password-modal {
+  max-width: 480px !important;
+  width: min(94vw, 480px) !important;
+  text-align: center;
+  border-radius: var(--provider-radius-xl);
+  padding: 36px 30px 32px !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #ffffff;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.18);
+}
+
+.provider-dashboard-modal__icon--security {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: #e6f6ee !important;
+  color: #076653 !important;
+  box-shadow: 0 0 0 8px #f0fdf4;
+  margin-bottom: 4px;
+}
+
+.provider-dashboard-modal__icon--security svg {
+  width: 28px;
+  height: 28px;
+}
+
+.provider-dashboard-password-modal h2 {
+  text-align: center;
+  font-size: 21px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 14px 0 6px 0;
+  letter-spacing: -0.01em;
+}
+
+.provider-dashboard-password-modal p {
+  text-align: center;
+  color: #64748b;
+  font-size: 13.5px;
+  line-height: 1.5;
+  margin: 0 0 20px 0;
+}
+
+.provider-dashboard-pwd-modal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: 100%;
+  text-align: left;
+}
+
+.provider-dashboard-pwd-modal-form .provider-dashboard-field {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.provider-dashboard-pwd-modal-form .provider-dashboard-field label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #1e293b;
+  margin-bottom: 7px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.provider-dashboard-pwd-modal-form .provider-dashboard-field label em {
+  color: #dc2626;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.provider-dashboard-pwd-modal-form .provider-dashboard-field input {
+  width: 100%;
+  height: 46px;
+  background: #ffffff;
+  border: 1.5px solid #dbe2ea;
+  border-radius: var(--provider-radius-md);
+  font-size: 14px;
+  color: #0f172a;
+  transition: all 0.2s ease;
+}
+
+.provider-dashboard-pwd-modal-form .provider-dashboard-field input:focus {
+  border-color: #076653;
+  box-shadow: 0 0 0 4px rgba(7, 102, 83, 0.12);
+}
+
+.provider-dashboard-pwd-modal-form .provider-dashboard-field small {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #64748b;
+  text-align: left;
+}
+
+.provider-dashboard-pwd-modal-alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background-color: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+  border-radius: var(--provider-radius-sm);
+  font-size: 13.5px;
+  font-weight: 550;
+  width: 100%;
+}
+
+.provider-dashboard-pwd-modal-form .provider-dashboard-modal__actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 10px;
+}
+
+.provider-dashboard-pwd-modal-form .provider-dashboard-modal__actions .provider-dashboard-button {
+  flex: 1;
+  min-height: 44px;
+  height: 44px;
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: var(--provider-radius-md);
+}
+
+/* Responsive adjustments for Password UI */
+@media (max-width: 640px) {
+  .provider-dashboard-password-display-box {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .provider-dashboard-password-display-content {
+    justify-content: space-between;
+  }
+
+  .provider-dashboard-change-pwd-btn {
+    width: 100%;
+    padding: 9px 14px;
+  }
+
+  .provider-dashboard-view-password-cell {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .provider-dashboard-password-modal {
+    padding: 24px 18px !important;
+  }
+}

@@ -1,5 +1,6 @@
 package com.example.wellness.service;
 
+import com.example.wellness.dto.OfficialArticleSummaryDTO;
 import com.example.wellness.model.Category;
 import com.example.wellness.model.District;
 import com.example.wellness.model.EmergencyService;
@@ -19,11 +20,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -65,7 +70,7 @@ public class HomeService {
          */
         public Map<String, Object> getHomeData() {
                 List<MainRoute> recommendedRoutes = homeRepository.findRecommendedRoutes();
-                List<OfficialArticle> latestArticles = homeRepository.findLatestArticles();
+                List<OfficialArticleSummaryDTO> latestArticles = homeRepository.findLatestArticles();
 
                 Map<String, Object> homeData = new LinkedHashMap<>();
                 homeData.put("recommendedRoutes", recommendedRoutes);
@@ -76,12 +81,22 @@ public class HomeService {
 
         public List<Map<String, Object>> getRecommendedRoutes() {
                 List<MainRoute> routes = homeRepository.findRecommendedRoutes();
+                return convertRoutes(routes);
+        }
 
-                return routes == null
-                                ? new ArrayList<>()
-                                : routes.stream()
-                                                .map(this::convertRouteHomeResult)
-                                                .toList();
+        public List<Map<String, Object>> getAllRoutes() {
+                List<MainRoute> routes = homeRepository.findAllRoutes();
+                return convertRoutes(routes);
+        }
+
+        private List<Map<String, Object>> convertRoutes(List<MainRoute> routes) {
+                if (routes == null || routes.isEmpty()) {
+                        return new ArrayList<>();
+                }
+
+                return routes.stream()
+                                .map(this::convertRouteHomeResult)
+                                .toList();
         }
 
         private Map<String, Object> convertRouteHomeResult(MainRoute route) {
@@ -98,16 +113,20 @@ public class HomeService {
                 putIfNotBlank(map, "routeImage", buildRouteImageUrl(route.getRouteImage()));
 
                 map.put("pinCount", route.getPinCount() == null ? 0 : route.getPinCount());
+                map.put("createdAt", route.getCreatedAt());
+                map.put("updatedAt", route.getUpdatedAt());
 
                 // districts: ordered by orderNumber (nulls last)
                 List<MainRouteDetail> sortedDetails = route.getDetails() == null
                                 ? new ArrayList<>()
-                                : route.getDetails().stream()
-                                                .filter(detail -> detail != null && detail.getDistrict() != null)
-                                                .sorted(Comparator.comparing(
+                                : new ArrayList<>(route.getDetails().stream()
+                                                .filter(detail -> detail != null && detail.getDistrict() != null && detail.getOrderNumber() != null)
+                                                .collect(Collectors.toMap(
                                                                 MainRouteDetail::getOrderNumber,
-                                                                Comparator.nullsLast(Comparator.naturalOrder())))
-                                                .toList();
+                                                                d -> d,
+                                                                (existing, replacement) -> existing,
+                                                                TreeMap::new
+                                                )).values());
 
                 List<Map<String, Object>> districtMaps = new ArrayList<>();
 
@@ -139,18 +158,16 @@ public class HomeService {
                  * Categories
                  * =====================================================
                  */
-                List<String> categoryIds = parseCategoryIds(route.getCategoryId());
-
-                List<Category> categories = categoryIds.isEmpty()
-                                ? new ArrayList<>()
-                                : categoryRepository.findAllById(categoryIds);
+                List<Category> categories = route.getCategories() != null
+                                ? new ArrayList<>(route.getCategories())
+                                : new ArrayList<>();
 
                 List<Map<String, Object>> categoryMaps = categories.stream()
                                 .map(category -> {
-                                        Map<String, Object> categoryMap = new LinkedHashMap<>();
-                                        categoryMap.put("categoryId", category.getCategoryId());
-                                        categoryMap.put("categoryName", category.getCategoryName());
-                                        return categoryMap;
+                                        Map<String, Object> categoryMapEntry = new LinkedHashMap<>();
+                                        categoryMapEntry.put("categoryId", category.getCategoryId());
+                                        categoryMapEntry.put("categoryName", category.getCategoryName());
+                                        return categoryMapEntry;
                                 })
                                 .toList();
 
@@ -166,16 +183,32 @@ public class HomeService {
                 return map;
         }
 
-        public List<OfficialArticle> getLatestArticles() {
-                return homeRepository.findLatestArticles();
+        public List<OfficialArticleSummaryDTO> getLatestArticles() {
+                List<OfficialArticleSummaryDTO> list = homeRepository.findLatestArticles();
+                return sanitizeSummaryList(list);
         }
 
-        public List<MainRoute> getAllRoutes() {
-                return homeRepository.findAllRoutes();
+        public List<OfficialArticleSummaryDTO> getAllArticles() {
+                List<OfficialArticleSummaryDTO> list = homeRepository.findAllArticles();
+                return sanitizeSummaryList(list);
         }
 
-        public List<OfficialArticle> getAllArticles() {
-                return homeRepository.findAllArticles();
+        private List<OfficialArticleSummaryDTO> sanitizeSummaryList(List<OfficialArticleSummaryDTO> list) {
+                if (list == null) return new ArrayList<>();
+                for (OfficialArticleSummaryDTO dto : list) {
+                        if (dto != null && dto.getArticleDetail() != null) {
+                                String clean = dto.getArticleDetail()
+                                                .replaceAll("<[^>]*>", " ")
+                                                .replaceAll("&nbsp;", " ")
+                                                .replaceAll("\\s+", " ")
+                                                .trim();
+                                if (clean.length() > 200) {
+                                        clean = clean.substring(0, 200) + "...";
+                                }
+                                dto.setArticleDetail(clean);
+                        }
+                }
+                return list;
         }
 
         /*
@@ -188,24 +221,29 @@ public class HomeService {
                         return null;
                 }
 
-                MainRoute route = mainRouteRepository.findById(routeId).orElse(null);
+                MainRoute route = mainRouteRepository.findByIdWithDetailsAndDistricts(routeId).orElse(null);
                 if (route == null) {
                         return null;
                 }
 
                 List<MainRouteDetail> sortedDetails = route.getDetails() == null
                                 ? new ArrayList<>()
-                                : route.getDetails()
+                                : new ArrayList<>(route.getDetails()
                                                 .stream()
-                                                .filter(detail -> detail != null && detail.getDistrict() != null)
-                                                .sorted(
-                                                                Comparator.comparing(
-                                                                                MainRouteDetail::getOrderNumber,
-                                                                                Comparator.nullsLast(Comparator
-                                                                                                .naturalOrder())))
-                                                .toList();
+                                                .filter(detail -> detail != null && detail.getDistrict() != null && detail.getOrderNumber() != null)
+                                                .collect(Collectors.toMap(
+                                                                MainRouteDetail::getOrderNumber,
+                                                                d -> d,
+                                                                (existing, replacement) -> existing,
+                                                                TreeMap::new
+                                                )).values());
 
-                List<String> categoryIds = parseCategoryIds(route.getCategoryId());
+                List<String> categoryIds = route.getCategories() != null
+                                ? route.getCategories().stream()
+                                                .map(Category::getCategoryId)
+                                                .filter(Objects::nonNull)
+                                                .toList()
+                                : new ArrayList<>();
 
                 List<Integer> districtIds = sortedDetails.stream()
                                 .map(MainRouteDetail::getDistrict)
@@ -214,9 +252,9 @@ public class HomeService {
                                 .distinct()
                                 .toList();
 
-                List<Category> categories = categoryIds.isEmpty()
-                                ? new ArrayList<>()
-                                : categoryRepository.findAllById(categoryIds);
+                List<Category> categories = route.getCategories() != null
+                                ? new ArrayList<>(route.getCategories())
+                                : new ArrayList<>();
 
                 List<WellnessHub> wellnessHubs = new ArrayList<>();
 
@@ -226,8 +264,7 @@ public class HomeService {
                                                         districtIds,
                                                         categoryIds)
                                         .stream()
-                                        .filter(hub -> hub.getWellnessHubLatitude() != null &&
-                                                        hub.getWellnessHubLongitude() != null)
+                                        .filter(this::isValidForMap)
                                         .toList();
 
                         List<WellnessHub> emergencyResults = emergencyServiceRepository
@@ -235,8 +272,7 @@ public class HomeService {
                                                         districtIds,
                                                         categoryIds)
                                         .stream()
-                                        .filter(emergencyService -> emergencyService.getWellnessHubLatitude() != null &&
-                                                        emergencyService.getWellnessHubLongitude() != null)
+                                        .filter(this::isValidForMapEmergency)
                                         .map(this::convertEmergencyToWellnessHub)
                                         .toList();
 
@@ -322,22 +358,24 @@ public class HomeService {
          * รายละเอียดสถานประกอบการ
          * =====================================================
          */
-        public Map<String, Object> getWellnessHubDetail(Integer licenseId) {
-                if (licenseId == null || licenseId <= 0) {
+        public Map<String, Object> getWellnessHubDetail(String licenseId) {
+                if (licenseId == null || licenseId.trim().isEmpty()) {
                         return null;
                 }
 
+                String cleanId = licenseId.trim();
+
                 WellnessHub wellnessHub = wellnessHubRepository
-                                .findById(licenseId)
-                                .orElse(null);
+                                .findByIdWithCategoryAndDistrict(cleanId)
+                                .orElseGet(() -> wellnessHubRepository.findById(cleanId).orElse(null));
 
                 if (wellnessHub != null) {
                         return convertWellnessHubToMap(wellnessHub);
                 }
 
                 EmergencyService emergencyService = emergencyServiceRepository
-                                .findById(licenseId)
-                                .orElse(null);
+                                .findByIdWithCategoryAndDistrict(cleanId)
+                                .orElseGet(() -> emergencyServiceRepository.findById(cleanId).orElse(null));
 
                 if (emergencyService != null) {
                         return convertWellnessHubToMap(
@@ -403,45 +441,24 @@ public class HomeService {
                 }
 
                 /*
-                 * ค้นหาสถานประกอบการ
+                 * ค้นหาสถานประกอบการ (ยิง Query ตรงจาก Database)
                  */
                 if (normalizedType.equals("ALL") ||
                                 normalizedType.equals("WELLNESS_HUB")) {
-                        List<WellnessHub> allWellnessHubs = new ArrayList<>(
-                                        wellnessHubRepository.findAll());
+                        List<WellnessHub> wellnessHubList = wellnessHubRepository
+                                        .searchPublicHubs(searchKeyword);
 
-                        List<WellnessHub> emergencyResults = emergencyServiceRepository
-                                        .findAll()
+                        List<WellnessHub> emergencyList = emergencyServiceRepository
+                                        .searchPublicEmergencyServices(searchKeyword)
                                         .stream()
                                         .map(this::convertEmergencyToWellnessHub)
                                         .toList();
 
-                        allWellnessHubs.addAll(emergencyResults);
+                        List<WellnessHub> allResults = new ArrayList<>(wellnessHubList);
+                        allResults.addAll(emergencyList);
 
-                        wellnessHubResults = allWellnessHubs
-                                        .stream()
-                                        .filter(hub -> containsKeyword(
-                                                        hub.getWellnessHubName(),
-                                                        searchKeyword) ||
-                                                        containsKeyword(
-                                                                        hub.getWellnessHubDescription(),
-                                                                        searchKeyword)
-                                                        ||
-                                                        containsKeyword(
-                                                                        hub.getAddress(),
-                                                                        searchKeyword)
-                                                        ||
-                                                        (hub.getCategory() != null &&
-                                                                        containsKeyword(
-                                                                                        hub.getCategory()
-                                                                                                        .getCategoryName(),
-                                                                                        searchKeyword))
-                                                        ||
-                                                        (hub.getDistrict() != null &&
-                                                                        containsKeyword(
-                                                                                        hub.getDistrict()
-                                                                                                        .getDistrictName(),
-                                                                                        searchKeyword)))
+                        wellnessHubResults = allResults.stream()
+                                        .filter(hub -> hub.getStatus() == null || hub.getStatus().trim().isEmpty() || "ACTIVE".equalsIgnoreCase(hub.getStatus().trim()))
                                         .map(this::convertWellnessHubToSearchResult)
                                         .toList();
                 }
@@ -550,7 +567,7 @@ public class HomeService {
                 return map;
         }
 
-        private Map<String, Object> convertArticleSearchResult(OfficialArticle article) {
+        private Map<String, Object> convertArticleSearchResult(OfficialArticleSummaryDTO article) {
                 Map<String, Object> map = new LinkedHashMap<>();
 
                 map.put("articleId", article.getArticleId());
@@ -567,32 +584,7 @@ public class HomeService {
                 return map;
         }
 
-        private List<String> parseCategoryIds(String categoryIdValue) {
-                List<String> categoryIds = new ArrayList<>();
 
-                if (categoryIdValue == null || categoryIdValue.trim().isEmpty()) {
-                        return categoryIds;
-                }
-
-                try {
-                        List<String> parsedCategoryIds = objectMapper.readValue(
-                                        categoryIdValue,
-                                        new TypeReference<List<String>>() {
-                                        });
-
-                        if (parsedCategoryIds != null) {
-                                parsedCategoryIds.stream()
-                                                .filter(id -> id != null && !id.trim().isEmpty())
-                                                .map(String::trim)
-                                                .distinct()
-                                                .forEach(categoryIds::add);
-                        }
-                } catch (Exception exception) {
-                        categoryIds.add(categoryIdValue.trim());
-                }
-
-                return categoryIds;
-        }
 
         private Map<String, Object> convertWellnessHubToSearchResult(WellnessHub wellnessHub) {
                 Map<String, Object> map = new LinkedHashMap<>();
@@ -630,6 +622,8 @@ public class HomeService {
                 putIfNotBlank(map, "telInformation", wellnessHub.getTelInformation());
                 putIfNotBlank(map, "googleMapsLink", wellnessHub.getGoogleMapsLink());
                 putIfNotBlank(map, "wellnessHubImg", wellnessHub.getWellnessHubImg());
+                putIfNotBlank(map, "img", wellnessHub.getWellnessHubImg());
+                putIfNotBlank(map, "coverImage", wellnessHub.getWellnessHubImg());
                 putIfNotBlank(map, "wellnessHubGallery", wellnessHub.getWellnessHubGallery());
                 putIfNotBlank(map, "certificateType", wellnessHub.getCertificateType());
                 putIfNotBlank(map, "operatingHours", wellnessHub.getOperatingHours());
@@ -676,6 +670,42 @@ public class HomeService {
                 wellnessHub.setStatus(emergencyService.getStatus());
 
                 return wellnessHub;
+        }
+
+        private boolean isValidGoogleMapsLink(String link) {
+                if (link == null) return false;
+                String trimmed = link.trim();
+                return !trimmed.isEmpty() && !trimmed.startsWith("#") && !"null".equalsIgnoreCase(trimmed);
+        }
+
+        private boolean isValidCoordinate(Double lat, Double lng) {
+                if (lat == null || lng == null) return false;
+                if (lat.isNaN() || lng.isNaN() || (lat == 0.0 && lng == 0.0)) return false;
+                return lat >= 17.0 && lat <= 20.5 && lng >= 98.0 && lng <= 100.0;
+        }
+
+        private boolean isValidForMap(WellnessHub hub) {
+                if (hub == null) return false;
+                String status = hub.getStatus();
+                if (status != null && !status.trim().isEmpty() && !"ACTIVE".equalsIgnoreCase(status.trim())) {
+                        return false;
+                }
+                if (!isValidGoogleMapsLink(hub.getGoogleMapsLink())) {
+                        return false;
+                }
+                return isValidCoordinate(hub.getWellnessHubLatitude(), hub.getWellnessHubLongitude());
+        }
+
+        private boolean isValidForMapEmergency(EmergencyService emergency) {
+                if (emergency == null) return false;
+                String status = emergency.getStatus();
+                if (status != null && !status.trim().isEmpty() && !"ACTIVE".equalsIgnoreCase(status.trim())) {
+                        return false;
+                }
+                if (!isValidGoogleMapsLink(emergency.getGoogleMapsLink())) {
+                        return false;
+                }
+                return isValidCoordinate(emergency.getWellnessHubLatitude(), emergency.getWellnessHubLongitude());
         }
 
         private void putIfNotBlank(

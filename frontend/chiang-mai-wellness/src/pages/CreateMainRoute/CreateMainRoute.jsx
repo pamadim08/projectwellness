@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import axiosInstance from "axios";
 import L from "leaflet";
@@ -6,6 +6,11 @@ import "leaflet-routing-machine";
 import { getCategoryMarkerIcon } from "../../utils/categoryMarkerIcons";
 import "./CreateMainRoute.css";
 import AdminSidebar from "../../Components/AdminSidebar/AdminSidebar";
+import AdminStatusModal from "../../Components/AdminStatusModal/AdminStatusModal";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faCircleInfo, faXmark } from "@fortawesome/free-solid-svg-icons";
+import { clearMainRouteCache } from "../ListMainroute/ListMainroute";
+import { clearDashboardCache } from "../Dashboard/Dashboard";
 
 // 🌟 1. ค่าคงที่และ Helper function ด้านนอก Component
 const REQUIRED_EMERGENCY_CATEGORY_IDS = ["EM01", "EM02"];
@@ -41,11 +46,208 @@ const hasValidCoordinates = (hub) => {
   return (
     Number.isFinite(latitude) &&
     Number.isFinite(longitude) &&
-    latitude >= -90 &&
-    latitude <= 90 &&
-    longitude >= -180 &&
-    longitude <= 180
+    !(latitude === 0 && longitude === 0) &&
+    latitude >= 17.0 &&
+    latitude <= 20.5 &&
+    longitude >= 98.0 &&
+    longitude <= 100.0
   );
+};
+
+// ตรวจสอบว่าสถานประกอบการมีคุณสมบัติครบถ้วนสำหรับแสดงบนแผนที่ (สถานะ ACTIVE + มีลิงก์ Google Maps + มีพิกัด ละติจูด ลองติจูด ที่ถูกต้อง)
+const isValidHubForMap = (hub) => {
+  if (!hub) return false;
+
+  // 1. สถานะเปิดทำการ (ACTIVE) เท่านั้น
+  const status = hub.status ? String(hub.status).trim().toLowerCase() : "active";
+  if (status !== "active" && status !== "เปิดใช้งาน") {
+    return false;
+  }
+
+  // 2. ต้องมีลิงก์ Google Maps
+  const gmapsLink = hub.googleMapsLink ? String(hub.googleMapsLink).trim() : "";
+  if (!gmapsLink || gmapsLink === "null" || gmapsLink === "undefined") {
+    return false;
+  }
+
+  // 3. ต้องมีพิกัดที่ถูกต้อง
+  return hasValidCoordinates(hub);
+};
+
+// 📏 คำนวณระยะทางระหว่าง 2 พิกัดด้วยสูตร Haversine (กิโลเมตร)
+const calculateDistanceKm = (lat1, lon1, lat2, lon2) => {
+  if (!lat1 || !lon1 || !lat2 || !lon2) return 0;
+  const numLat1 = Number(lat1);
+  const numLon1 = Number(lon1);
+  const numLat2 = Number(lat2);
+  const numLon2 = Number(lon2);
+  if (isNaN(numLat1) || isNaN(numLon1) || isNaN(numLat2) || isNaN(numLon2)) return 0;
+
+  const R = 6371; // รัศมีโลกเฉลี่ย (km)
+  const dLat = ((numLat2 - numLat1) * Math.PI) / 180;
+  const dLon = ((numLon2 - numLon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((numLat1 * Math.PI) / 180) *
+      Math.cos((numLat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+};
+
+// 🗺️ คำนวณระยะทางรวมของเส้นทางตามลำดับอำเภอ (กิโลเมตร)
+const calculateTotalRouteDistance = (routeList) => {
+  if (!Array.isArray(routeList) || routeList.length < 2) return 0;
+  let totalKm = 0;
+  for (let i = 0; i < routeList.length - 1; i++) {
+    const from = routeList[i];
+    const to = routeList[i + 1];
+    const lat1 = Number(from.district?.latitude ?? from.latitude);
+    const lon1 = Number(from.district?.longitude ?? from.longitude);
+    const lat2 = Number(to.district?.latitude ?? to.latitude);
+    const lon2 = Number(to.district?.longitude ?? to.longitude);
+    totalKm += calculateDistanceKm(lat1, lon1, lat2, lon2);
+  }
+  return totalKm;
+};
+
+// ⚡ จัดเรียงลำดับเส้นทางอัตโนมัติแบบอิสระทุกจุด (Multi-Start TSP + Full 2-Opt + Node Relocation)
+// ช่วยสลับจุดเริ่มต้น จุดสิ้นสุด และจุดระหว่างทางได้อย่างอิสระ เพื่อให้เส้นทางเป็นเส้นตรงต่อเนื่อง ไม่วิ่งวนย้อนไปมา
+const optimizeRouteOrder = (routeList) => {
+  if (!Array.isArray(routeList) || routeList.length <= 2) return routeList;
+
+  const getLat = (item) => Number(item?.district?.latitude ?? item?.latitude);
+  const getLng = (item) => Number(item?.district?.longitude ?? item?.longitude);
+
+  const getDist = (a, b) => {
+    const latA = getLat(a);
+    const lngA = getLng(a);
+    const latB = getLat(b);
+    const lngB = getLng(b);
+    if (!Number.isFinite(latA) || !Number.isFinite(lngA) || !Number.isFinite(latB) || !Number.isFinite(lngB)) {
+      return Infinity;
+    }
+    return calculateDistanceKm(latA, lngA, latB, lngB);
+  };
+
+  const calculatePathDistance = (path) => {
+    if (!Array.isArray(path) || path.length < 2) return 0;
+    let total = 0;
+    for (let i = 0; i < path.length - 1; i++) {
+      const d = getDist(path[i], path[i + 1]);
+      total += Number.isFinite(d) ? d : 0;
+    }
+    return total;
+  };
+
+  // 1. สร้างเส้นทางเริ่มต้นด้วย Nearest Neighbor จากจุดเริ่มต้นใดๆ
+  const buildNearestNeighbor = (startIdx) => {
+    const unvisited = [...routeList];
+    const path = [unvisited.splice(startIdx, 1)[0]];
+
+    while (unvisited.length > 0) {
+      const current = path[path.length - 1];
+      let nearestIndex = 0;
+      let minDistance = Infinity;
+
+      for (let i = 0; i < unvisited.length; i++) {
+        const d = getDist(current, unvisited[i]);
+        if (d < minDistance) {
+          minDistance = d;
+          nearestIndex = i;
+        }
+      }
+
+      path.push(unvisited.splice(nearestIndex, 1)[0]);
+    }
+    return path;
+  };
+
+  // 2. ปรับปรุงเส้นทางด้วย 2-Opt และ Node Relocation (สลับ/ย้ายตำแหน่งได้อย่างอิสระทุกจุดเพื่อตัดการย้อนศร)
+  const improveRoute = (initialRoute) => {
+    let current = [...initialRoute];
+    let improved = true;
+    let iterations = 0;
+
+    while (improved && iterations < 80) {
+      improved = false;
+      iterations++;
+
+      // 2.1 2-Opt Reversal (กลับด้านลำดับย่อย รวมถึงจุดเริ่มต้นและสิ้นสุด)
+      for (let i = 0; i < current.length - 1; i++) {
+        for (let k = i + 1; k < current.length; k++) {
+          const newRoute = [
+            ...current.slice(0, i),
+            ...current.slice(i, k + 1).reverse(),
+            ...current.slice(k + 1),
+          ];
+
+          if (calculatePathDistance(newRoute) < calculatePathDistance(current) - 0.02) {
+            current = newRoute;
+            improved = true;
+            break;
+          }
+        }
+        if (improved) break;
+      }
+
+      if (improved) continue;
+
+      // 2.2 Node Relocation (หยิบจุดที่อยู่ผิดตำแหน่ง ย้ายไปแทรกในตำแหน่งที่เหมาะสมที่สุด)
+      for (let fromIdx = 0; fromIdx < current.length; fromIdx++) {
+        const node = current[fromIdx];
+        const remaining = current.filter((_, idx) => idx !== fromIdx);
+
+        for (let toIdx = 0; toIdx <= remaining.length; toIdx++) {
+          if (toIdx === fromIdx) continue;
+          const newRoute = [
+            ...remaining.slice(0, toIdx),
+            node,
+            ...remaining.slice(toIdx),
+          ];
+
+          if (calculatePathDistance(newRoute) < calculatePathDistance(current) - 0.02) {
+            current = newRoute;
+            improved = true;
+            break;
+          }
+        }
+        if (improved) break;
+      }
+    }
+
+    return current;
+  };
+
+  // 3. ค้นหาแนวเส้นทางจากทุกจุดเริ่มต้น เพื่อหาแนวเส้นทางตรงที่ประหยัดและไม่วิ่งย้อนศรที่สุด
+  let bestRoute = null;
+  let minTotalDistance = Infinity;
+
+  for (let s = 0; s < routeList.length; s++) {
+    const candidateRoute = improveRoute(buildNearestNeighbor(s));
+    const dist = calculatePathDistance(candidateRoute);
+    if (dist < minTotalDistance) {
+      minTotalDistance = dist;
+      bestRoute = candidateRoute;
+    }
+  }
+
+  // 4. รักษาทิศทางภาพรวม: หากจุดแรกเดิมที่ผู้ใช้เลือกไว้ อยู่ใกล้กับปลายทางของ bestRoute มากกว่าต้นทาง ให้กลับด้าน (reverse) เพื่อให้ทิศทางสอดคล้องกับเจตนาตั้งต้น
+  if (bestRoute && routeList.length > 0) {
+    const originalFirst = routeList[0];
+    const origLat = getLat(originalFirst);
+    const origLng = getLng(originalFirst);
+    if (Number.isFinite(origLat) && Number.isFinite(origLng)) {
+      const distToHead = calculateDistanceKm(origLat, origLng, getLat(bestRoute[0]), getLng(bestRoute[0]));
+      const distToTail = calculateDistanceKm(origLat, origLng, getLat(bestRoute[bestRoute.length - 1]), getLng(bestRoute[bestRoute.length - 1]));
+      if (distToTail < distToHead) {
+        bestRoute = [...bestRoute].reverse();
+      }
+    }
+  }
+
+  return bestRoute || routeList;
 };
 
 const CreateMainRoute = () => {
@@ -67,16 +269,22 @@ const CreateMainRoute = () => {
   const [districts, setDistricts] = useState([]);
   const [wellnessHubs, setWellnessHubs] = useState([]);
 
-  // States จัดลำดับและรายการควบคุมหน้าบ้าน
-  const [selectedCategoryIds, setSelectedCategoryIds] = useState(
-    REQUIRED_EMERGENCY_CATEGORY_IDS,
-  );
+  // States จัดลำดับและรายการควบคุมหน้าบ้าน (เฉพาะหมวดหมู่ที่ผู้ใช้เลือกได้)
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState([]);
 
   const [orderedRouteDetails, setOrderedRouteDetails] = useState([]);
   const [errors, setErrors] = useState({});
 
-  const [loadingRoute, setLoadingRoute] = useState(false);
+  const [loadingRoute, setLoadingRoute] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [statusModal, setStatusModal] = useState({
+    isOpen: false,
+    type: "success",
+    title: "",
+    message: "",
+  });
+  const [showLegendModal, setShowLegendModal] = useState(false);
+  const [optimizationFeedback, setOptimizationFeedback] = useState("");
 
   // Image upload states
   const [imageFile, setImageFile] = useState(null);
@@ -234,16 +442,18 @@ const CreateMainRoute = () => {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
 
-    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
-    if (!allowedTypes.includes(file.type)) {
-      setImageError("ชนิดไฟล์ไม่รองรับ (รองรับ JPG/PNG/WEBP)");
+    const isImage =
+      ["image/jpeg", "image/png", "image/jpg"].includes(file.type) ||
+      /\.(png|jpe?g)$/i.test(file.name);
+    if (!isImage) {
+      setImageError("ต้องเป็นไฟล์รูปภาพนามสกุล .png, .jpg และ .jpeg เท่านั้น");
       event.target.value = "";
       return;
     }
 
-    const maxBytes = 5 * 1024 * 1024;
+    const maxBytes = 20 * 1024 * 1024;
     if (file.size > maxBytes) {
-      setImageError("ขนาดไฟล์ต้องไม่เกิน 5 MB");
+      setImageError("ขนาดไฟล์ต้องไม่เกิน 20 MB");
       event.target.value = "";
       return;
     }
@@ -268,128 +478,151 @@ const CreateMainRoute = () => {
     setImageError("");
   };
 
-  const loadRouteData = async (routeId, currentDistricts) => {
-    try {
-      const routeRes = await axiosInstance.get(
-        `http://localhost:8080/api/main-routes/${routeId}`,
-      );
-
-      if (routeRes.data) {
-        const data = routeRes.data;
-        setRouteName(data.routeName || "");
-        setRouteDescription(data.routeDescription || "");
-
-        if (data.routeImage) {
-          setImageExistingName(data.routeImage);
-          setImagePreview(normalizeRouteImage(data.routeImage));
-          setImageFileName(data.routeImage);
-        }
-
-        if (data.categoryId) {
-          try {
-            const parsedCategoryIds = JSON.parse(data.categoryId);
-            setSelectedCategoryIds(
-              mergeRequiredCategories(
-                Array.isArray(parsedCategoryIds)
-                  ? parsedCategoryIds
-                  : [parsedCategoryIds],
-              ),
-            );
-          } catch (error) {
-            setSelectedCategoryIds(
-              mergeRequiredCategories([String(data.categoryId)]),
-            );
-          }
-        } else {
-          setSelectedCategoryIds(REQUIRED_EMERGENCY_CATEGORY_IDS);
-        }
-
-        if (data.details && data.details.length > 0) {
-          const sortedDetails = [...data.details].sort(
-            (a, b) => a.orderNumber - b.orderNumber,
-          );
-
-          const mappedDistricts = sortedDetails
-            .map((detail) => {
-              const districtId =
-                detail.district?.districtId ?? detail.districtId;
-              return currentDistricts.find(
-                (district) =>
-                  String(district.districtId) === String(districtId),
-              );
-            })
-            .filter(Boolean);
-
-          setOrderedRouteDetails(mappedDistricts);
-        }
-      }
-    } catch (err) {
-      console.error("❌ ไม่สามารถดึงข้อมูลเส้นทางเดิมได้", err);
-      throw err;
-    }
-  };
-
-  // โหลด Master Data
+  // โหลด Master Data และ Route เดิม (ถ้ามี id) พร้อมกันในรอบเดียว
   useEffect(() => {
+    const controller = new AbortController();
     const storedAdmin = localStorage.getItem("adminName");
-    if (storedAdmin) {
-      setAdminName(storedAdmin);
-    }
+    if (storedAdmin) setAdminName(storedAdmin);
 
-    const fetchSystemDBData = async () => {
-      if (id) setLoadingRoute(true);
+    const fetchAllData = async () => {
+      setLoadingRoute(true);
+      setStatusModal({
+        isOpen: true,
+        type: "loading",
+        title: id ? "กำลังโหลดข้อมูลเส้นทาง..." : "กำลังโหลดข้อมูลระบบ...",
+        message: id
+          ? "กรุณารอสักครู่ ระบบกำลังดึงแผนที่ หมวดหมู่ และข้อมูลเส้นทางเดิม"
+          : "กรุณารอสักครู่ ระบบกำลังโหลดข้อมูลหมวดหมู่และอำเภอ",
+      });
 
       try {
-        const [catRes, distRes, hubRes] = await Promise.all([
-          axiosInstance.get("http://localhost:8080/api/categories"),
-          axiosInstance.get("http://localhost:8080/api/districts"),
-          axiosInstance.get("http://localhost:8080/api/wellness-hubs"),
-        ]);
+        // รวมคำขอ API ทั้งหมดให้โหลดพร้อมกันในรอบเดียว
+        const requests = [
+          axiosInstance.get("http://localhost:8080/api/categories", { signal: controller.signal }),
+          axiosInstance.get("http://localhost:8080/api/districts", { signal: controller.signal }),
+          axiosInstance.get("http://localhost:8080/api/wellness-hubs", { signal: controller.signal }),
+        ];
 
+        if (id) {
+          requests.push(
+            axiosInstance.get(`http://localhost:8080/api/main-routes/${id}`, { signal: controller.signal })
+          );
+        }
+
+        const [catRes, distRes, hubRes, routeRes] = await Promise.all(requests);
+        if (controller.signal.aborted) return;
+
+        const currentDistricts = distRes.data || [];
         setCategories(catRes.data || []);
-        setDistricts(distRes.data || []);
+        setDistricts(currentDistricts);
         setWellnessHubs(hubRes.data || []);
 
-        if (!id) setLoadingRoute(false);
+        // จัดการข้อมูลเส้นทางเดิม (ถ้าเป็นการเปิดหน้าเพื่อ Edit)
+        if (id && routeRes?.data) {
+          const data = routeRes.data;
+          setRouteName(data.routeName || "");
+          setRouteDescription(data.routeDescription || "");
+
+          if (data.routeImage) {
+            setImageExistingName(data.routeImage);
+            setImagePreview(normalizeRouteImage(data.routeImage));
+            setImageFileName(data.routeImage);
+          }
+
+          // ดึงหมวดหมู่เดิม (รองรับทั้ง categories จากตาราง main_route_categories, categoryIds array, และ categoryId เดิม)
+          let extractedCategoryIds = [];
+          if (Array.isArray(data.categoryIds) && data.categoryIds.length > 0) {
+            extractedCategoryIds = data.categoryIds;
+          } else if (Array.isArray(data.categories) && data.categories.length > 0) {
+            extractedCategoryIds = data.categories.map((cat) =>
+              typeof cat === "object" && cat !== null ? cat.categoryId : String(cat)
+            );
+          } else if (data.categoryId) {
+            try {
+              const parsedCategoryIds = JSON.parse(data.categoryId);
+              extractedCategoryIds = Array.isArray(parsedCategoryIds)
+                ? parsedCategoryIds
+                : [parsedCategoryIds];
+            } catch {
+              extractedCategoryIds = [String(data.categoryId)];
+            }
+          }
+
+          if (extractedCategoryIds.length > 0) {
+            const selectableCategoryIds = extractedCategoryIds
+              .map(String)
+              .filter((catId) => !REQUIRED_EMERGENCY_CATEGORY_IDS.includes(catId));
+            setSelectedCategoryIds(selectableCategoryIds);
+          } else {
+            setSelectedCategoryIds([]);
+          }
+
+          if (data.details && data.details.length > 0) {
+            // ป้องกันปัญหาอำเภอซ้ำซ้อนจาก Cartesian Product ในการดึงข้อมูล
+            const uniqueDetailsMap = new Map();
+            data.details.forEach((detail) => {
+              const districtId = detail.district?.districtId ?? detail.districtId;
+              const orderNum = detail.orderNumber;
+              const key = districtId != null ? `dist_${districtId}` : `order_${orderNum}`;
+              if (!uniqueDetailsMap.has(key)) {
+                uniqueDetailsMap.set(key, detail);
+              }
+            });
+
+            const sortedDetails = Array.from(uniqueDetailsMap.values()).sort(
+              (a, b) => Number(a.orderNumber || 0) - Number(b.orderNumber || 0),
+            );
+
+            const seenDistrictIds = new Set();
+            const mappedDistricts = sortedDetails
+              .map((detail) => {
+                const districtId = detail.district?.districtId ?? detail.districtId;
+                if (!districtId || seenDistrictIds.has(String(districtId))) {
+                  return null;
+                }
+                seenDistrictIds.add(String(districtId));
+                return currentDistricts.find(
+                  (d) => String(d.districtId) === String(districtId),
+                );
+              })
+              .filter(Boolean);
+
+            setOrderedRouteDetails(mappedDistricts);
+          }
+        }
+
+        setStatusModal((prev) => ({ ...prev, isOpen: false }));
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error("❌ ดึงข้อมูลล้มเหลว", err);
-        setLoadingRoute(false);
-      }
-    };
-
-    fetchSystemDBData();
-  }, [id]);
-
-  // โหลด Route เดิมเมื่อมีข้อมูลอำเภอพร้อม
-  useEffect(() => {
-    let isMounted = true;
-
-    const fetchExistingRoute = async () => {
-      if (id && districts.length > 0) {
-        try {
-          await loadRouteData(id, districts);
-        } catch (err) {
-          console.error("❌ เกิดข้อผิดพลาดขณะโหลดเส้นทางเก่า:", err);
-        } finally {
-          if (isMounted) setLoadingRoute(false);
+        const is404 = err.response && err.response.status === 404;
+        setStatusModal({
+          isOpen: true,
+          type: "error",
+          title: is404 ? "ไม่พบข้อมูลเส้นทาง" : "เกิดข้อผิดพลาดในการโหลดข้อมูล",
+          message: is404
+            ? "ไม่พบข้อมูลเส้นทางหลักที่ต้องการแก้ไข กรุณาตรวจสอบรหัสเส้นทางอีกครั้ง"
+            : "ไม่สามารถดึงข้อมูลระบบได้ กรุณาลองใหม่อีกครั้ง",
+        });
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoadingRoute(false);
         }
       }
     };
 
-    fetchExistingRoute();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [id, districts]);
+    fetchAllData();
+    return () => controller.abort();
+  }, [id]);
 
   // Initial Leaflet Map (ใช้การตั้งค่าและ Tile Layer เดียวกับหน้า RouteDetail)
   useEffect(() => {
     if (!mapRef.current && mapContainerRef.current) {
       mapRef.current = L.map(mapContainerRef.current, {
         zoomControl: true,
-        scrollWheelZoom: false,
-        doubleClickZoom: false,
+        scrollWheelZoom: true,
+        touchZoom: true,
+        doubleClickZoom: true,
         dragging: true,
         keyboard: true,
       }).setView([18.7883, 98.9853], 11);
@@ -457,10 +690,10 @@ const CreateMainRoute = () => {
       if (
         !Number.isFinite(latitude) ||
         !Number.isFinite(longitude) ||
-        latitude < -90 ||
-        latitude > 90 ||
-        longitude < -180 ||
-        longitude > 180
+        latitude < 17.0 ||
+        latitude > 20.5 ||
+        longitude < 98.0 ||
+        longitude > 100.0
       ) {
         return;
       }
@@ -518,10 +751,10 @@ const CreateMainRoute = () => {
         if (
           !Number.isFinite(latitude) ||
           !Number.isFinite(longitude) ||
-          latitude < -90 ||
-          latitude > 90 ||
-          longitude < -180 ||
-          longitude > 180
+          latitude < 17.0 ||
+          latitude > 20.5 ||
+          longitude < 98.0 ||
+          longitude > 100.0
         ) {
           return null;
         }
@@ -540,9 +773,14 @@ const CreateMainRoute = () => {
           lineOptions: {
             styles: [
               {
-                color: "#28a745",
-                weight: 5,
-                opacity: 0.85,
+                color: "#000000",
+                weight: 7,
+                opacity: 0.9,
+              },
+              {
+                color: "#147D72",
+                weight: 4,
+                opacity: 1,
               },
             ],
           },
@@ -591,12 +829,15 @@ const CreateMainRoute = () => {
 
         const catName = hub.category?.categoryName || "";
         const style = getCategoryStyle(hubCatId, catName);
+        const isEmergency =
+          style.isEmergency ||
+          REQUIRED_EMERGENCY_CATEGORY_IDS.includes(String(hubCatId));
 
         return (
           activeDistrictIds.includes(hubDistId) &&
-          (style.isEmergency ||
-            selectedCategoryIds.includes(String(hubCatId))) &&
-          hasValidCoordinates(hub)
+          !isEmergency &&
+          selectedCategoryIds.includes(String(hubCatId)) &&
+          isValidHubForMap(hub)
         );
       });
 
@@ -617,7 +858,7 @@ const CreateMainRoute = () => {
         const popupHtml = `
             <div style="font-family:'Sarabun',sans-serif; padding:2px; min-width:140px;">
               <strong style="font-size:13px; color:#111; display:block; margin-bottom:4px;">
-                🏢 ${hub.wellnessHubName}
+                ${hub.wellnessHubName}
               </strong>
 
               <span style="font-size:11px; color:#666; display:block;">
@@ -625,7 +866,7 @@ const CreateMainRoute = () => {
               </span>
 
               <span style="font-size:12px; color:${styleInfo.color}; font-weight:bold; display:block; margin-top:4px;">
-                ✨ ${catName || styleInfo.label}
+                ${catName || styleInfo.label}
               </span>
             </div>
           `;
@@ -668,7 +909,7 @@ const CreateMainRoute = () => {
       return (
         activeDistrictIds.includes(hubDistId) &&
         String(hubCatId) === String(catId) &&
-        hasValidCoordinates(hub)
+        isValidHubForMap(hub)
       );
     }).length;
   };
@@ -689,11 +930,15 @@ const CreateMainRoute = () => {
 
       const catName = hub.category?.categoryName || "";
       const style = getCategoryStyle(hubCatId, catName);
+      const isEmergency =
+        style.isEmergency ||
+        REQUIRED_EMERGENCY_CATEGORY_IDS.includes(String(hubCatId));
 
       return (
         String(hubDistId) === String(districtId) &&
-        (style.isEmergency || selectedCategoryIds.includes(String(hubCatId))) &&
-        hasValidCoordinates(hub)
+        !isEmergency &&
+        selectedCategoryIds.includes(String(hubCatId)) &&
+        isValidHubForMap(hub)
       );
     }).length;
   };
@@ -718,19 +963,29 @@ const CreateMainRoute = () => {
 
       const catName = hub.category?.categoryName || "";
       const style = getCategoryStyle(hubCatId, catName);
+      const isEmergency =
+        style.isEmergency ||
+        REQUIRED_EMERGENCY_CATEGORY_IDS.includes(String(hubCatId));
 
       return (
         activeDistrictIds.includes(hubDistId) &&
-        (style.isEmergency || selectedCategoryIds.includes(String(hubCatId))) &&
-        hasValidCoordinates(hub)
+        !isEmergency &&
+        selectedCategoryIds.includes(String(hubCatId)) &&
+        isValidHubForMap(hub)
       );
     }).length;
   };
 
   const selectedCategories = categories.filter((category) => {
     const categoryId = String(category.categoryId);
+    const catName = category.categoryName || "";
+    const style = getCategoryStyle(categoryId, catName);
+    const isEmergency =
+      style.isEmergency ||
+      REQUIRED_EMERGENCY_CATEGORY_IDS.includes(categoryId);
+
     return (
-      REQUIRED_EMERGENCY_CATEGORY_IDS.includes(categoryId) ||
+      !isEmergency &&
       selectedCategoryIds.includes(categoryId)
     );
   });
@@ -768,7 +1023,7 @@ const CreateMainRoute = () => {
     if (isDuplicate) {
       setErrors({
         ...errors,
-        orderedDistricts: "❌ อำเภอนี้ถูกจัดอยู่ในลำดับเส้นทางเรียบร้อยแล้ว",
+        orderedDistricts: "อำเภอนี้ถูกจัดอยู่ในลำดับเส้นทางเรียบร้อยแล้ว",
       });
       return;
     }
@@ -808,32 +1063,150 @@ const CreateMainRoute = () => {
     );
   };
 
+  // 📍 คำนวณระยะทางรวมของเส้นทางปัจจุบัน (กม.)
+  const totalRouteDistance = useMemo(() => {
+    return calculateTotalRouteDistance(orderedRouteDetails);
+  }, [orderedRouteDetails]);
+
+  // 💡 แนะนำอำเภอถัดไปที่ใกล้ที่สุด (Smart Next District Suggestions)
+  const suggestedNextDistricts = useMemo(() => {
+    if (orderedRouteDetails.length === 0 || districts.length === 0) return [];
+
+    // ดึงอำเภอล่าสุดที่เป็นปลายเส้นทาง
+    const lastDistrict = orderedRouteDetails[orderedRouteDetails.length - 1];
+    const lastLat = Number(
+      lastDistrict.district?.latitude ?? lastDistrict.latitude,
+    );
+    const lastLng = Number(
+      lastDistrict.district?.longitude ?? lastDistrict.longitude,
+    );
+    if (!lastLat || !lastLng) return [];
+
+    // ดึงรายการ districtId ที่อยู่ในเส้นทางแล้ว
+    const selectedIds = new Set(
+      orderedRouteDetails.map((d) =>
+        String(d.district?.districtId ?? d.districtId),
+      ),
+    );
+
+    // คำนวณระยะห่างไปยังอำเภอที่ยังไม่ได้เลือก
+    return districts
+      .filter(
+        (d) =>
+          !selectedIds.has(String(d.districtId)) && d.latitude && d.longitude,
+      )
+      .map((d) => ({
+        ...d,
+        distanceKm: calculateDistanceKm(
+          lastLat,
+          lastLng,
+          Number(d.latitude),
+          Number(d.longitude),
+        ),
+      }))
+      .sort((a, b) => a.distanceKm - b.distanceKm)
+      .slice(0, 4); // แนะนำ 4 อำเภอที่ใกล้ที่สุด
+  }, [orderedRouteDetails, districts]);
+
+  // จัดเรียงลำดับเส้นทางอัตโนมัติ (Auto Sort / Optimize Route)
+  const handleAutoSortRoute = () => {
+    if (orderedRouteDetails.length < 3) {
+      setOptimizationFeedback(
+        "เลือกอย่างน้อย 3 อำเภอเพื่อจัดเรียงเส้นทางให้มีประสิทธิภาพสูงสุด",
+      );
+      setTimeout(() => setOptimizationFeedback(""), 3500);
+      return;
+    }
+
+    const oldDistance = calculateTotalRouteDistance(orderedRouteDetails);
+    const optimized = optimizeRouteOrder(orderedRouteDetails);
+    const newDistance = calculateTotalRouteDistance(optimized);
+    const savedKm = oldDistance - newDistance;
+
+    setOrderedRouteDetails(optimized);
+    if (savedKm > 0.5) {
+      setOptimizationFeedback(
+        `จัดเส้นทางใหม่ ประหยัดระยะทางได้ ~${savedKm.toFixed(1)} กม. (ระยะทางรวม ~${newDistance.toFixed(1)} กม.)`,
+      );
+    } else {
+      setOptimizationFeedback(
+        `จัดเรียงตามลำดับที่เหมาะสมเรียบร้อย (~${newDistance.toFixed(1)} กม.)`,
+      );
+    }
+    setTimeout(() => setOptimizationFeedback(""), 4500);
+  };
+
+  // ➕ เพิ่มอำเภอที่ระบบแนะนำลงในเส้นทางโดยตรง
+  const handleAddSuggestedDistrict = (district) => {
+    if (!district) return;
+    const targetId = String(district.districtId ?? district.district?.districtId);
+    const isDuplicate = orderedRouteDetails.some(
+      (d) => String(d.districtId ?? d.district?.districtId) === targetId,
+    );
+    if (isDuplicate) return;
+
+    setOrderedRouteDetails((prev) => [...prev, district]);
+    if (errors.orderedDistricts) {
+      setErrors((prev) => ({ ...prev, orderedDistricts: "" }));
+    }
+  };
+
   // 🌟 ฟังก์ชันจัดการ Submit Form อัปเดตและบันทึกภาพปก
   const handleSubmitFinalForm = async (event) => {
     event.preventDefault();
 
     if (isSubmitting) return;
 
-    const newErrors = {};
     const trimmedRouteName = routeName.trim();
-    const routeNameRegex = /^[a-zA-Z0-9\u0E00-\u0E7F\s]{10,50}$/;
+    const trimmedDescription = routeDescription.trim();
 
-    // 1. ตรวจสอบชื่อเส้นทาง (ห้ามว่าง, ภาษาไทย ภาษาอังกฤษ หรือตัวเลขเท่านั้น, 10–50 ตัวอักษร)
-    if (!trimmedRouteName || !routeNameRegex.test(trimmedRouteName)) {
-      newErrors.routeName = "กรุณากรอกข้อมูลให้ครบถ้วน";
-    }
-
-    // 2. ตรวจสอบจำนวนอำเภอ (อย่างน้อย 2 อำเภอ)
+    // 1. ตรวจสอบจำนวนอำเภอ (อย่างน้อย 2 อำเภอ)
     if (orderedRouteDetails.length < 2) {
-      newErrors.orderedDistricts = "กรุณาเลือกอำเภออย่างน้อย 2 อำเภอ";
+      setStatusModal({
+        isOpen: true,
+        type: "warning",
+        title: "กรุณาเลือกอำเภออย่างน้อย 2 อำเภอ",
+        message: "กรุณาเลือกอำเภออย่างน้อย 2 อำเภอ",
+      });
+      return;
     }
 
-    if (Object.keys(newErrors).length > 0) {
-      setErrors(newErrors);
+    // 2. ตรวจสอบชื่อเส้นทาง: 5-50 ตัวอักษร (ใช้อักขระพิเศษได้)
+    if (!trimmedRouteName || trimmedRouteName.length < 5 || trimmedRouteName.length > 50) {
+      setStatusModal({
+        isOpen: true,
+        type: "warning",
+        title: id ? "กรุณากรอกข้อมูลให้ถูกต้อง" : "กรุณากรอกข้อมูลให้ครบถ้วน",
+        message: `${id ? "กรุณากรอกข้อมูลให้ถูกต้อง" : "กรุณากรอกข้อมูลให้ครบถ้วน"} (ชื่อเส้นทางความยาว 5–50 ตัวอักษร)`,
+      });
+      return;
+    }
+
+    // 3. ตรวจสอบรายละเอียดเส้นทาง: ว่างได้
+    //    Create: ถ้ามีต้อง 10–255 ตัวอักษร / Edit: ไม่เกิน 255 ตัวอักษร
+    const minDescriptionLength = id ? 0 : 10;
+    if (
+      trimmedDescription.length > 0 &&
+      (trimmedDescription.length < minDescriptionLength || trimmedDescription.length > 255)
+    ) {
+      setStatusModal({
+        isOpen: true,
+        type: "warning",
+        title: id ? "กรุณากรอกข้อมูลให้ถูกต้อง" : "กรุณากรอกข้อมูลให้ครบถ้วน",
+        message: id
+          ? "กรุณากรอกข้อมูลให้ถูกต้อง (รายละเอียดเส้นทางความยาวไม่เกิน 255 ตัวอักษร)"
+          : "กรุณากรอกข้อมูลให้ครบถ้วน (รายละเอียดเส้นทางความยาว 10–255 ตัวอักษร)",
+      });
       return;
     }
 
     setIsSubmitting(true);
+    setStatusModal({
+      isOpen: true,
+      type: "loading",
+      title: id ? "กำลังบันทึกการแก้ไข..." : "กำลังบันทึกข้อมูลเส้นทาง...",
+      message: "กรุณารอสักครู่ ระบบกำลังประมวลผลและจัดเก็บข้อมูลเส้นทางสุขภาพ",
+    });
 
     try {
       let finalRouteImage = imageExistingName || "";
@@ -852,7 +1225,14 @@ const CreateMainRoute = () => {
 
         if (!uploadedFilename) {
           setIsSubmitting(false);
-          setImageError("ไม่สามารถอัปโหลดรูปภาพได้ กรุณาลองใหม่อีกครั้ง");
+          setStatusModal({
+            isOpen: true,
+            type: "error",
+            title: id ? "ไม่สามารถแก้ไขข้อมูลได้" : "บันทึกเส้นทางไม่สำเร็จ",
+            message: id
+              ? "ไม่สามารถแก้ไขข้อมูลเส้นทางหลักได้ กรุณาลองใหม่อีกครั้ง"
+              : "บันทึกเส้นทางไม่สำเร็จ กรุณาลองอีกครั้ง",
+          });
           return;
         }
 
@@ -863,7 +1243,7 @@ const CreateMainRoute = () => {
 
       const finalPayload = {
         routeName: trimmedRouteName,
-        routeDescription: routeDescription.trim(),
+        routeDescription: trimmedDescription,
         routeImage: finalRouteImage,
         categoryIds: categoryIdsForSave,
         details: orderedRouteDetails.map((dist, idx) => ({
@@ -877,13 +1257,15 @@ const CreateMainRoute = () => {
           `http://localhost:8080/api/main-routes/${id}`,
           finalPayload,
         );
+        clearMainRouteCache();
+        clearDashboardCache();
 
-        navigate("/listMainRoute", {
-          state: {
-            showToast: true,
-            toastType: "success",
-            toastMessage: "แก้ไขและบันทึกรูปภาพเส้นทางสำเร็จ",
-          },
+        setIsSubmitting(false);
+        setStatusModal({
+          isOpen: true,
+          type: "success",
+          title: "แก้ไขข้อมูลเส้นทางสำเร็จ",
+          message: "ระบบได้บันทึกและปรับปรุงข้อมูลเส้นทางเรียบร้อยแล้ว",
         });
         return;
       }
@@ -892,53 +1274,47 @@ const CreateMainRoute = () => {
         "http://localhost:8080/api/main-routes",
         finalPayload,
       );
+      clearMainRouteCache();
+      clearDashboardCache();
 
-      navigate("/listMainRoute", {
-        state: {
-          showToast: true,
-          toastType: "success",
-          toastMessage: "เพิ่มเส้นทางสุขภาพใหม่สำเร็จสิ้น",
-        },
+      setIsSubmitting(false);
+      setStatusModal({
+        isOpen: true,
+        type: "success",
+        title: "บันทึกข้อมูลเส้นทางสำเร็จ",
+        message: "ระบบได้บันทึกข้อมูลเส้นทางใหม่เรียบร้อยแล้ว",
       });
     } catch (err) {
       console.error("❌ ไม่สามารถบันทึกข้อมูลเส้นทางได้", err);
       setIsSubmitting(false);
-      navigate("/listMainRoute", {
-        state: {
-          showToast: true,
-          toastType: "error",
-          toastMessage: id
-            ? "ไม่สามารถแก้ไขข้อมูลเส้นทางได้ กรุณาลองใหม่อีกครั้ง"
-            : "ไม่สามารถเพิ่มข้อมูลเส้นทางได้ กรุณาลองใหม่อีกครั้ง",
-        },
-      });
+      if (id) {
+        const is400 = err.response && err.response.status === 400;
+        const errorMessage = is400
+          ? (err.response?.data?.message || "กรุณากรอกข้อมูลให้ถูกต้อง")
+          : "ไม่สามารถแก้ไขข้อมูลเส้นทางหลักได้ กรุณาลองใหม่อีกครั้ง";
+        setStatusModal({
+          isOpen: true,
+          type: is400 ? "warning" : "error",
+          title: is400 ? "กรุณากรอกข้อมูลให้ถูกต้อง" : "ไม่สามารถแก้ไขข้อมูลเส้นทางหลักได้ กรุณาลองใหม่อีกครั้ง",
+          message: errorMessage,
+        });
+      } else {
+        const is400 = err.response && err.response.status === 400;
+        const errorMessage = is400
+          ? (err.response?.data?.message || "กรุณากรอกข้อมูลให้ครบถ้วน")
+          : "บันทึกเส้นทางไม่สำเร็จ กรุณาลองอีกครั้ง";
+        setStatusModal({
+          isOpen: true,
+          type: is400 ? "warning" : "error",
+          title: is400 ? "กรุณากรอกข้อมูลให้ครบถ้วน" : "บันทึกเส้นทางไม่สำเร็จ กรุณาลองอีกครั้ง",
+          message: errorMessage,
+        });
+      }
     }
   };
 
-  if (isSubmitting) {
-    return (
-      <div className="gov-loading-container">
-        <div className="loading-box">
-          <i className="fa-solid fa-spinner fa-spin"></i>
-          <h3>กำลังบันทึกข้อมูล</h3>
-          <p>กำลังส่งและปรับปรุงข้อมูลเส้นทางในฐานข้อมูลกลาง...</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="gov-admin-layout">
-      {loadingRoute && (
-        <div className="loading-overlay">
-          <div className="loading-box">
-            <i className="fa-solid fa-spinner fa-spin"></i>
-            <h3>กำลังโหลดข้อมูลเส้นทาง</h3>
-            <p>กรุณารอสักครู่ ระบบกำลังดึงแผนที่ หมวดหมู่ และอำเภอเดิม</p>
-          </div>
-        </div>
-      )}
-
       <AdminSidebar activeMenu="routes" />
 
       <main className="gov-main-content">
@@ -955,85 +1331,36 @@ const CreateMainRoute = () => {
 
         <div className="gov-gis-container">
           <div className="gov-map-panel">
+            {/* 📍 ปุ่มลอยมุมขวาบนของแผนที่ สไตล์ Admin สี่เหลี่ยมมุมฉาก */}
+            <button
+              type="button"
+              onClick={() => setShowLegendModal(true)}
+              style={{
+                position: "absolute",
+                top: "12px",
+                right: "12px",
+                zIndex: 500,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "7px",
+                padding: "7px 14px",
+                backgroundColor: "#ffffff",
+                color: "#14532d",
+                border: "1.5px solid #14532d",
+                borderRadius: "0px",
+                fontSize: "13px",
+                fontWeight: "bold",
+                cursor: "pointer",
+                boxShadow: "0 2px 6px rgba(0,0,0,0.18)",
+                transition: "all 0.15s ease",
+              }}
+              title="คำอธิบายสัญลักษณ์หมุด"
+            >
+              <FontAwesomeIcon icon={faCircleInfo} style={{ color: "#14532d", fontSize: "14px" }} />
+              <span>คำอธิบายสัญลักษณ์หมุด</span>
+            </button>
+
             <div id="map" ref={mapContainerRef} className="gov-map-frame"></div>
-
-            {/* LEGEND สัญลักษณ์หมุด */}
-            <div className="gov-map-legend">
-              <div className="gov-legend-title">
-                ความหมายของพิกัดหมุดสัญลักษณ์
-              </div>
-
-              <div className="gov-legend-item">
-                <div
-                  className="gov-legend-color"
-                  style={{ background: "#E02873" }}
-                ></div>
-                นวด/สปาเพื่อสุขภาพ (C01)
-              </div>
-
-              <div className="gov-legend-item">
-                <div
-                  className="gov-legend-color"
-                  style={{ background: "#0B7D31" }}
-                ></div>
-                อาหารและเครื่องดื่ม (C03)
-              </div>
-
-              <div className="gov-legend-item">
-                <div
-                  className="gov-legend-color"
-                  style={{ background: "#5E27AB" }}
-                ></div>
-                ที่พักฟื้นฟูสุขภาพ (C04)
-              </div>
-
-              <div className="gov-legend-item">
-                <div
-                  className="gov-legend-color"
-                  style={{ background: "#004CB4" }}
-                ></div>
-                คลินิก/สถานพยาบาล (C02)
-              </div>
-
-              <div className="gov-legend-item">
-                <div
-                  className="gov-legend-color"
-                  style={{ background: "#009BB0" }}
-                ></div>
-                สถานที่ท่องเที่ยว (C05)
-              </div>
-
-              <div className="gov-legend-item">
-                <div
-                  className="gov-legend-color"
-                  style={{ background: "#BD0915" }}
-                ></div>
-                ALS (Advanced Hospital)
-              </div>
-
-              <div className="gov-legend-item">
-                <div
-                  className="gov-legend-color"
-                  style={{ background: "#C98600" }}
-                ></div>
-                BLS (Basic Life Support)
-              </div>
-
-              <div
-                className="gov-legend-item"
-                style={{
-                  borderTop: "1px dashed #cbd5e1",
-                  marginTop: "5px",
-                  paddingTop: "5px",
-                }}
-              >
-                <div
-                  className="gov-legend-color"
-                  style={{ background: "#1a2332" }}
-                ></div>
-                จุดตรวจสอบระดับอำเภอ
-              </div>
-            </div>
 
             {/* สรุปจำนวนหมุด */}
             <div
@@ -1162,121 +1489,18 @@ const CreateMainRoute = () => {
                 </span>
               </div>
 
-              {/* SECTION 1: ประเภทสถานที่ */}
+              {/* SECTION 1: ลำดับอำเภอที่ผ่าน */}
               <div className="gov-form-group">
-                <label className="gov-label-bold">
-                  1. ประเภทสถานที่ที่จะแสดง (หมุดบนแผนที่)*
-                </label>
-
-                <div
-                  className={`gov-category-grid ${errors.categories ? "gov-input-border-error" : ""
-                    }`}
-                >
-                  {categories.map((category) => {
-                    const catIdStr = String(category.categoryId);
-                    const styleInfo = getCategoryStyle(
-                      category.categoryId,
-                      category.categoryName,
-                    );
-                    const isEmergency = styleInfo.isEmergency;
-                    const isChecked =
-                      isEmergency || selectedCategoryIds.includes(catIdStr);
-                    const currentCount = getCountForCategory(
-                      category.categoryId,
-                    );
-
-                    return (
-                      <div
-                        key={category.categoryId}
-                        className={`gov-category-card ${isChecked ? "gov-selected" : ""
-                          } ${isEmergency ? "gov-disabled-card" : ""}`}
-                        onClick={() => {
-                          if (!isEmergency) {
-                            handleCategoryToggle(catIdStr);
-                          }
-                        }}
-                        style={{
-                          display: "flex",
-                          flexDirection: "column",
-                          alignItems: "flex-start",
-                          padding: "10px",
-                          cursor: isEmergency ? "not-allowed" : "pointer",
-                          opacity: isEmergency ? 0.85 : 1,
-                          backgroundColor: isEmergency ? "#f8fafc" : undefined,
-                          borderLeft: `4px solid ${styleInfo.color}`,
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "6px",
-                            width: "100%",
-                          }}
-                        >
-                          <input
-                            type="checkbox"
-                            className="gov-custom-checkbox"
-                            checked={isChecked}
-                            disabled={isEmergency}
-                            readOnly
-                          />
-                          <span
-                            className="gov-category-text"
-                            style={{
-                              fontWeight: "600",
-                              color: isEmergency ? styleInfo.color : "#0f172a",
-                            }}
-                          >
-                            {category.categoryName}
-                          </span>
-                        </div>
-
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            width: "100%",
-                            marginTop: "4px",
-                          }}
-                        >
-                          <span
-                            style={{
-                              fontSize: "11px",
-                              color: isChecked ? "#1e3a8a" : "#64748b",
-                              marginLeft: "22px",
-                            }}
-                          >
-                            ({currentCount} แห่ง)
-                          </span>
-
-                          {isEmergency && (
-                            <span
-                              style={{
-                                fontSize: "10px",
-                                color: "#64748b",
-                                fontStyle: "italic",
-                              }}
-                            >
-                              📌 แสดงเสมอ
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div className="gov-section-title-row">
+                  <label className="gov-label-bold" style={{ margin: 0 }}>
+                    1. ลำดับอำเภอที่ผ่าน (Route Track)*
+                  </label>
+                  {orderedRouteDetails.length >= 2 && (
+                    <span className="gov-route-distance-badge">
+                      <i className="fa-solid fa-route"></i> ระยะทางรวม ~{totalRouteDistance.toFixed(1)} กม.
+                    </span>
+                  )}
                 </div>
-
-                {errors.categories && (
-                  <span className="gov-error-label">{errors.categories}</span>
-                )}
-              </div>
-
-              {/* SECTION 2: ลำดับอำเภอที่ผ่าน */}
-              <div className="gov-form-group">
-                <label className="gov-label-bold">
-                  2. ลำดับอำเภอที่ผ่าน (Route Track)*
-                </label>
 
                 <div className="gov-district-selector-block">
                   <select
@@ -1305,6 +1529,50 @@ const CreateMainRoute = () => {
                     เพิ่ม
                   </button>
                 </div>
+
+                {/* แถบแนะนำอำเภอถัดไป (Smart Next District Suggestions) */}
+                {suggestedNextDistricts.length > 0 && (
+                  <div className="gov-suggested-districts-container">
+                    <span className="gov-suggested-title">
+                      <i className="fa-solid fa-location-arrow"></i> แนะนำอำเภอถัดไปที่ใกล้ที่สุด:
+                    </span>
+                    <div className="gov-suggested-chips-row">
+                      {suggestedNextDistricts.map((d) => (
+                        <button
+                          key={d.districtId}
+                          type="button"
+                          className="gov-suggested-chip"
+                          onClick={() => handleAddSuggestedDistrict(d)}
+                          title={`คลิกเพื่อเพิ่ม อ.${d.districtName} (ระยะทาง ~${d.distanceKm.toFixed(1)} กม.)`}
+                        >
+                          <span className="gov-chip-name">+ อ.{d.districtName}</span>
+                          <span className="gov-chip-dist">(~{d.distanceKm.toFixed(1)} กม.)</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* แถบเครื่องมือช่วยจัดเส้นทาง (Auto Sort) */}
+                {orderedRouteDetails.length >= 2 && (
+                  <div className="gov-route-optimize-toolbar">
+                    <button
+                      type="button"
+                      className="gov-btn-optimize-sort"
+                      onClick={handleAutoSortRoute}
+                      title="คำนวณและจัดลำดับอำเภอใหม่อัตโนมัติ เพื่อให้ได้เส้นทางที่สั้นและต่อเนื่องที่สุด"
+                    >
+                      <i className="fa-solid fa-wand-magic-sparkles"></i> จัดเส้นทางอัตโนมัติ
+                    </button>
+                  </div>
+                )}
+
+                {/* ข้อความ Feedback เมื่อกดจัดเส้นทาง */}
+                {optimizationFeedback && (
+                  <div className="gov-optimize-feedback-toast">
+                    {optimizationFeedback}
+                  </div>
+                )}
 
                 <div
                   className={`gov-order-list-container ${errors.orderedDistricts ? "gov-input-border-error" : ""
@@ -1345,7 +1613,7 @@ const CreateMainRoute = () => {
                                 marginTop: "1px",
                               }}
                             >
-                              🏢 {districtHubsCount} จุดตรวจพบ
+                              {districtHubsCount} จุดตรวจพบ
                             </span>
                           </div>
                         </div>
@@ -1402,6 +1670,105 @@ const CreateMainRoute = () => {
                 )}
               </div>
 
+              {/* SECTION 2: ประเภทสถานที่ */}
+              <div className="gov-form-group">
+                <label className="gov-label-bold">
+                  2. ประเภทสถานที่ที่จะแสดง (หมุดบนแผนที่)*
+                </label>
+
+                <div
+                  className={`gov-category-grid ${errors.categories ? "gov-input-border-error" : ""
+                    }`}
+                >
+                  {categories
+                    .filter((category) => {
+                      const catIdStr = String(category.categoryId);
+                      const catName = category.categoryName || "";
+                      const styleInfo = getCategoryStyle(catIdStr, catName);
+                      return (
+                        !REQUIRED_EMERGENCY_CATEGORY_IDS.includes(catIdStr) &&
+                        !styleInfo.isEmergency
+                      );
+                    })
+                    .map((category) => {
+                      const catIdStr = String(category.categoryId);
+                      const styleInfo = getCategoryStyle(
+                        category.categoryId,
+                        category.categoryName,
+                      );
+                      const isChecked = selectedCategoryIds.includes(catIdStr);
+                      const currentCount = getCountForCategory(
+                        category.categoryId,
+                      );
+
+                      return (
+                        <div
+                          key={category.categoryId}
+                          className={`gov-category-card ${isChecked ? "gov-selected" : ""
+                            }`}
+                          onClick={() => handleCategoryToggle(catIdStr)}
+                          style={{
+                            display: "flex",
+                            flexDirection: "column",
+                            alignItems: "flex-start",
+                            padding: "10px",
+                            cursor: "pointer",
+                            borderLeft: `4px solid ${styleInfo.color}`,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "6px",
+                              width: "100%",
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              className="gov-custom-checkbox"
+                              checked={isChecked}
+                              readOnly
+                            />
+                            <span
+                              className="gov-category-text"
+                              style={{
+                                fontWeight: "600",
+                                color: "#0f172a",
+                              }}
+                            >
+                              {category.categoryName}
+                            </span>
+                          </div>
+
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              width: "100%",
+                              marginTop: "4px",
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: "11px",
+                                color: isChecked ? "#1e3a8a" : "#64748b",
+                                marginLeft: "22px",
+                              }}
+                            >
+                              ({currentCount} แห่ง)
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+
+                {errors.categories && (
+                  <span className="gov-error-label">{errors.categories}</span>
+                )}
+              </div>
+
               {/* SECTION 3: Image upload for route */}
               <div className="gov-route-image-section">
                 <div className="gov-route-image-header">
@@ -1443,7 +1810,7 @@ const CreateMainRoute = () => {
                         {imagePreview ? "เปลี่ยนรูปภาพ" : "เลือกรูปภาพ"}
                         <input
                           type="file"
-                          accept="image/jpeg,image/png,image/webp"
+                          accept=".png,.jpg,.jpeg,image/png,image/jpeg"
                           onChange={handleImageChange}
                           hidden
                         />
@@ -1462,7 +1829,7 @@ const CreateMainRoute = () => {
                     </div>
 
                     <p className="gov-route-image-hint">
-                      รองรับ JPG, PNG, WEBP • ขนาดสูงสุด 5 MB
+                      รองรับ JPG, PNG • ขนาดสูงสุด 20 MB
                     </p>
 
                     {imageFileName && (
@@ -1489,7 +1856,7 @@ const CreateMainRoute = () => {
                   disabled={isSubmitting}
                   style={isSubmitting ? { opacity: 0.7, cursor: "not-allowed" } : {}}
                 >
-                  {isSubmitting ? "กำลังบันทึก..." : "บันทึกข้อมูลและอัปเดต"}
+                  {isSubmitting ? "กำลังบันทึก..." : (id ? "บันทึกการแก้ไข" : "บันทึกข้อมูลเส้นทาง")}
                 </button>
 
                 <Link to="/listMainRoute" className="gov-btn-cancel">
@@ -1500,6 +1867,152 @@ const CreateMainRoute = () => {
           </div>
         </div>
       </main>
+
+      {/* 🏛️ ป๊อปอัปแจ้งเตือนสถานะสำหรับแอดมิน (Admin Status Modal) */}
+      <AdminStatusModal
+        isOpen={statusModal.isOpen}
+        type={statusModal.type}
+        title={statusModal.title}
+        message={statusModal.message}
+        confirmText={statusModal.type === "success" ? "กลับสู่หน้ารายการ" : "ตกลง"}
+        cancelText="ปิด"
+        isEdit={!!id}
+        onConfirm={() => {
+          if (statusModal.type === "success") {
+            setStatusModal((prev) => ({ ...prev, isOpen: false }));
+            navigate("/listMainRoute");
+          } else {
+            setStatusModal((prev) => ({ ...prev, isOpen: false }));
+          }
+        }}
+        onClose={() => setStatusModal((prev) => ({ ...prev, isOpen: false }))}
+      />
+
+      {/* 📌 ป๊อปอัปคำอธิบายสัญลักษณ์หมุด (Administrative Theme) */}
+      {showLegendModal && (
+        <div
+          onClick={() => setShowLegendModal(false)}
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            width: "100%",
+            height: "100%",
+            backgroundColor: "rgba(15, 23, 42, 0.65)",
+            backdropFilter: "blur(3px)",
+            zIndex: 9999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "20px",
+            boxSizing: "border-box"
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "520px",
+              maxHeight: "85vh",
+              backgroundColor: "#ffffff",
+              borderRadius: "0px",
+              boxShadow: "0 20px 40px -10px rgba(0, 0, 0, 0.35)",
+              border: "1px solid #333",
+              borderTop: "5px solid #14532d",
+              display: "flex",
+              flexDirection: "column",
+              overflow: "hidden"
+            }}
+          >
+            {/* Header */}
+            <div
+              style={{
+                padding: "16px 20px",
+                borderBottom: "1px solid #e2e8f0",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                backgroundColor: "#f8fafc"
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <FontAwesomeIcon icon={faCircleInfo} style={{ color: "#14532d", fontSize: "16px" }} />
+                <h3 style={{ margin: 0, fontSize: "16px", fontWeight: "700", color: "#14532d" }}>
+                  ความหมายของพิกัดหมุดสัญลักษณ์
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLegendModal(false)}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "#64748b",
+                  cursor: "pointer",
+                  fontSize: "16px",
+                  padding: "4px 8px",
+                  borderRadius: "0px"
+                }}
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div
+              style={{
+                padding: "20px",
+                overflowY: "auto",
+                display: "flex",
+                flexDirection: "column",
+                gap: "16px"
+              }}
+            >
+              {/* จุดตรวจสอบอำเภอ */}
+              <div>
+                <div style={{ fontSize: "12px", fontWeight: "700", color: "#475569", marginBottom: "8px", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                  จุดตรวจและเส้นทาง
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 12px", background: "#fafafa", borderRadius: "0px", border: "1px solid #999" }}>
+                  <span style={{ width: "16px", height: "16px", borderRadius: "50%", background: "#1a2332", border: "2px solid #ffffff", boxShadow: "0 0 3px rgba(0,0,0,0.3)", display: "inline-block" }} />
+                  <span style={{ fontSize: "13.5px", color: "#333", fontWeight: "500" }}>จุดตรวจสอบระดับอำเภอ</span>
+                </div>
+              </div>
+
+              {/* หมวดหมู่สถานประกอบการ */}
+              <div>
+                <div style={{ fontSize: "12px", fontWeight: "700", color: "#475569", marginBottom: "8px", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                  หมวดหมู่สถานประกอบการเพื่อสุขภาพ
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 12px", background: "#fafafa", borderRadius: "0px", border: "1px solid #999" }}>
+                    <span style={{ width: "14px", height: "14px", borderRadius: "50%", background: "#E02873", display: "inline-block", flexShrink: 0 }} />
+                    <span style={{ fontSize: "13.5px", color: "#333" }}>นวด/สปาเพื่อสุขภาพ (C01)</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 12px", background: "#fafafa", borderRadius: "0px", border: "1px solid #999" }}>
+                    <span style={{ width: "14px", height: "14px", borderRadius: "50%", background: "#0B7D31", display: "inline-block", flexShrink: 0 }} />
+                    <span style={{ fontSize: "13.5px", color: "#333" }}>อาหารและเครื่องดื่ม (C03)</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 12px", background: "#fafafa", borderRadius: "0px", border: "1px solid #999" }}>
+                    <span style={{ width: "14px", height: "14px", borderRadius: "50%", background: "#5E27AB", display: "inline-block", flexShrink: 0 }} />
+                    <span style={{ fontSize: "13.5px", color: "#333" }}>ที่พักฟื้นฟูสุขภาพ (C04)</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 12px", background: "#fafafa", borderRadius: "0px", border: "1px solid #999" }}>
+                    <span style={{ width: "14px", height: "14px", borderRadius: "50%", background: "#004CB4", display: "inline-block", flexShrink: 0 }} />
+                    <span style={{ fontSize: "13.5px", color: "#333" }}>คลินิก/สถานพยาบาล (C02)</span>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", padding: "8px 12px", background: "#fafafa", borderRadius: "0px", border: "1px solid #999" }}>
+                    <span style={{ width: "14px", height: "14px", borderRadius: "50%", background: "#009BB0", display: "inline-block", flexShrink: 0 }} />
+                    <span style={{ fontSize: "13.5px", color: "#333" }}>สถานที่ท่องเที่ยว (C05)</span>
+                  </div>
+                </div>
+              </div>
+
+
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

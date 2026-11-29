@@ -1,18 +1,56 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import axiosInstance from "axios";
+import { Image as ImageIcon, Upload, Trash2 } from "lucide-react";
 import "./EditWellnesshub.css";
 import AdminSidebar from "../../Components/AdminSidebar/AdminSidebar";
+import AdminStatusModal from "../../Components/AdminStatusModal/AdminStatusModal";
 import { clearWellnessHubCache } from "../ListWellnesshub/ListWellnesshub";
+import { clearDashboardCache } from "../Dashboard/Dashboard";
+import { isGoogleMapsUrl } from "../../utils/googleMaps";
 
-const WELLNESS_CERTIFICATE_OPTIONS = [
-  "ศูนย์เวลเนสประเภทสปาเพื่อสุขภาพ (Wellness Spa)",
-  "ศูนย์เวลเนสประเภทสถานพยาบาล (Wellness Clinic)",
-  "ศูนย์เวลเนสประเภทภัตตาคาร (Wellness Restaurant)",
-  "ศูนย์เวลเนสประเภทนวดเพื่อสุขภาพ (Wellness Massage)",
-  "ศูนย์เวลเนสประเภทที่พักนักท่องเที่ยว (Wellness Accommodation)",
-  "ศูนย์เวลเนสอัตลักษณ์ไทย (Thainess Wellness Destination)",
-];
+function normalizeImageSource(value) {
+  if (!value) return "";
+  let normalizedValue = value;
+  if (typeof normalizedValue === "string") {
+    const trimmed = normalizedValue.trim();
+    try {
+      const parsed = JSON.parse(trimmed);
+      normalizedValue = Array.isArray(parsed) ? parsed[0] || "" : trimmed;
+    } catch {
+      normalizedValue = trimmed;
+    }
+  }
+  if (Array.isArray(normalizedValue)) {
+    normalizedValue = normalizedValue[0] || "";
+  }
+  if (!normalizedValue) return "";
+  const imageSource = String(normalizedValue).trim();
+  if (
+    imageSource.startsWith("data:image/") ||
+    imageSource.startsWith("http://") ||
+    imageSource.startsWith("https://") ||
+    imageSource.startsWith("blob:")
+  ) {
+    return imageSource;
+  }
+  if (/^[A-Za-z0-9+/=\s]+$/.test(imageSource) && imageSource.length > 100) {
+    return `data:image/jpeg;base64,${imageSource}`;
+  }
+  if (!imageSource.includes("/") && !imageSource.includes("\\")) {
+    return `http://localhost:8080/uploads/${imageSource}`;
+  }
+  return imageSource;
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = (err) => reject(err);
+    reader.readAsDataURL(file);
+  });
+}
 
 const EditWellnessHub = () => {
   const { id } = useParams();
@@ -24,12 +62,42 @@ const EditWellnessHub = () => {
   const [districts, setDistricts] = useState([]);
   const [errors, setErrors] = useState({});
 
-  // State สำหรับควบคุม Dropdown เลือกใบรับรองแบบหลายตัวเลือก
-  const [isCertOpen, setIsCertOpen] = useState(false);
-  const certDropdownRef = useRef(null);
+  // State สำหรับจัดการรูปภาพหน้าปก
+  const [imagePreview, setImagePreview] = useState("");
+  const [imageFileName, setImageFileName] = useState("");
+
+  // State สำหรับจัดการรายการใบรับรอง 1 ใบต่อ 1 ช่อง
+  const [certificateList, setCertificateList] = useState([""]);
+
+  const [statusModal, setStatusModal] = useState({
+    isOpen: false,
+    type: "success",
+    title: "",
+    message: "",
+  });
+
+  const handleCertChange = (index, value) => {
+    setCertificateList((prev) => {
+      const next = [...prev];
+      next[index] = value;
+      return next;
+    });
+  };
+
+  const addCertField = () => {
+    setCertificateList((prev) => [...prev, ""]);
+  };
+
+  const removeCertField = (index) => {
+    setCertificateList((prev) => {
+      if (prev.length <= 1) return [""];
+      return prev.filter((_, i) => i !== index);
+    });
+  };
 
   const [formData, setFormData] = useState({
     licenseId: "",
+    username: "",
     wellnessHubName: "",
     categoryId: "",
     districtId: "",
@@ -41,21 +109,14 @@ const EditWellnessHub = () => {
   });
 
   useEffect(() => {
-    function handleClickOutside(event) {
-      if (certDropdownRef.current && !certDropdownRef.current.contains(event.target)) {
-        setIsCertOpen(false);
-      }
-    }
-    if (isCertOpen) {
-      document.addEventListener("mousedown", handleClickOutside);
-    }
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [isCertOpen]);
-
-  useEffect(() => {
     const fetchInitialData = async () => {
+      setStatusModal({
+        isOpen: true,
+        type: "loading",
+        title: "กำลังโหลดข้อมูลสถานประกอบการ...",
+        message: "กรุณารอสักครู่ ระบบกำลังดึงข้อมูลสถานประกอบการจากเซิร์ฟเวอร์",
+      });
+
       try {
         const [catRes, distRes, hubRes] = await Promise.all([
           axiosInstance.get("http://localhost:8080/api/categories"),
@@ -74,8 +135,22 @@ const EditWellnessHub = () => {
           return String(status).trim().toLowerCase() === "active";
         };
 
+        const certStr =
+          hubData.certificateType && hubData.certificateType !== "null"
+            ? hubData.certificateType
+            : "";
+        const initialCerts = certStr
+          ? certStr.split(",").map((s) => s.trim()).filter(Boolean)
+          : [""];
+        setCertificateList(initialCerts.length > 0 ? initialCerts : [""]);
+
+        const rawImg = hubData.wellnessHubImg || hubData.img || hubData.coverImage || "";
+        const normalizedImg = normalizeImageSource(rawImg);
+        setImagePreview(normalizedImg);
+
         setFormData({
           licenseId: hubData.licenseId ?? "",
+          username: hubData.username ?? "",
           wellnessHubName: hubData.wellnessHubName ?? "",
           categoryId: hubData.category?.categoryId
             ? String(hubData.category.categoryId)
@@ -83,10 +158,7 @@ const EditWellnessHub = () => {
           districtId: hubData.district?.districtId
             ? String(hubData.district.districtId)
             : "",
-          certificateType:
-            hubData.certificateType && hubData.certificateType !== "null"
-              ? hubData.certificateType
-              : "",
+          certificateType: certStr,
           telInformation: hubData.telInformation ?? "",
           address: hubData.address === "null" ? "" : (hubData.address ?? ""),
           googleMapsLink:
@@ -94,18 +166,26 @@ const EditWellnessHub = () => {
               ? ""
               : (hubData.googleMapsLink ?? ""),
           status: isStatusActive(hubData.status) ? "active" : "inactive",
+          wellnessHubImg: rawImg,
+          wellnessHubGallery: hubData.wellnessHubGallery ?? "",
+          wellnessHubDescription: hubData.wellnessHubDescription ?? "",
+          contactInformation: hubData.contactInformation ?? "",
+          operatingHours: hubData.operatingHours ?? "",
         });
 
         setIsLoading(false);
+        setStatusModal((prev) => ({ ...prev, isOpen: false }));
       } catch (error) {
         console.error("Error loading data:", error);
         setIsLoading(false);
-        navigate("/listWellnesshub", {
-          state: {
-            showToast: true,
-            toastType: "error",
-            toastMessage: "ไม่สามารถดึงข้อมูลสถานประกอบการได้",
-          },
+        const isNotFound = error.response && error.response.status === 404;
+        setStatusModal({
+          isOpen: true,
+          type: "error",
+          title: isNotFound ? "ไม่พบข้อมูลสถานประกอบการ" : "เกิดข้อผิดพลาดในการโหลดข้อมูล",
+          message: isNotFound
+            ? "ไม่พบข้อมูลสถานประกอบการที่ต้องการแก้ไข กรุณาตรวจสอบรหัสอีกครั้ง"
+            : "ไม่สามารถดึงข้อมูลสถานประกอบการได้ กรุณาลองใหม่อีกครั้ง",
         });
       }
     };
@@ -116,8 +196,59 @@ const EditWellnessHub = () => {
     if (storedName) setAdminName(storedName);
   }, [id, navigate]);
 
-  const [showErrorPopup, setShowErrorPopup] = useState(false);
-  const [errorMessage, setErrorMessage] = useState("");
+  const handleImageChange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const allowedTypes = ["image/jpeg", "image/png", "image/jpg"];
+    if (!allowedTypes.includes(file.type)) {
+      setStatusModal({
+        isOpen: true,
+        type: "warning",
+        title: "ประเภทไฟล์ไม่ถูกต้อง",
+        message: "ต้องเป็นไฟล์รูปภาพนามสกุล .png, .jpg และ .jpeg เท่านั้น",
+      });
+      e.target.value = "";
+      return;
+    }
+
+    if (file.size > 20 * 1024 * 1024) {
+      setStatusModal({
+        isOpen: true,
+        type: "warning",
+        title: "ขนาดไฟล์เกินกำหนด",
+        message: "ขนาดไฟล์รูปภาพต้องไม่เกิน 20 MB",
+      });
+      e.target.value = "";
+      return;
+    }
+
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      setFormData((prev) => ({
+        ...prev,
+        wellnessHubImg: dataUrl,
+      }));
+      setImagePreview(dataUrl);
+      setImageFileName(file.name);
+    } catch (err) {
+      setStatusModal({
+        isOpen: true,
+        type: "error",
+        title: "เกิดข้อผิดพลาด",
+        message: "ไม่สามารถอ่านไฟล์รูปภาพได้ กรุณาลองใหม่อีกครั้ง",
+      });
+    }
+  };
+
+  const handleRemoveImage = () => {
+    setFormData((prev) => ({
+      ...prev,
+      wellnessHubImg: "",
+    }));
+    setImagePreview("");
+    setImageFileName("");
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -135,38 +266,52 @@ const EditWellnessHub = () => {
     if (!url || typeof url !== "string") return null;
     const trimmed = url.trim();
 
+    const isValidLatLng = (lat, lng) =>
+      !isNaN(lat) &&
+      !isNaN(lng) &&
+      lat >= 17.0 &&
+      lat <= 20.5 &&
+      lng >= 98.0 &&
+      lng <= 100.0;
+
+    // 1. หมุดสถานที่จริงใน Google Maps (!3d ละติจูด, !4d ลองจิจูด) - เอาคู่สุดท้ายที่เป็นหมุดสถานที่ปลายทางจริง
+    const placeMatches = [...trimmed.matchAll(/!3d(-?\d+(?:\.\d+)?)[^!]*!4d(-?\d+(?:\.\d+)?)/g)];
+    if (placeMatches.length > 0) {
+      const lastMatch = placeMatches[placeMatches.length - 1];
+      const lat = parseFloat(lastMatch[1]);
+      const lng = parseFloat(lastMatch[2]);
+      if (isValidLatLng(lat, lng)) {
+        return { lat, lng };
+      }
+    }
+
+    // 2. Query พิกัดระบุตรงๆ เช่น ?q=lat,lng หรือ ?query=lat,lng หรือ ?ll=lat,lng
+    const qMatches = [...trimmed.matchAll(/[?&](?:q|query|ll|destination|daddr)=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g)];
+    if (qMatches.length > 0) {
+      const lastQ = qMatches[qMatches.length - 1];
+      const lat = parseFloat(lastQ[1]);
+      const lng = parseFloat(lastQ[2]);
+      if (isValidLatLng(lat, lng)) {
+        return { lat, lng };
+      }
+    }
+
+    // 3. Fallback: พิกัดกึ่งกลางกล้อง/หน้าจอ (@lat,lng)
     const atMatch = trimmed.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
     if (atMatch) {
       const lat = parseFloat(atMatch[1]);
       const lng = parseFloat(atMatch[2]);
-      if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+      if (isValidLatLng(lat, lng)) {
         return { lat, lng };
       }
     }
 
-    const placeMatch = trimmed.match(/!3d(-?\d+(?:\.\d+)?)(?:.*)!4d(-?\d+(?:\.\d+)?)/);
-    if (placeMatch) {
-      const lat = parseFloat(placeMatch[1]);
-      const lng = parseFloat(placeMatch[2]);
-      if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
-        return { lat, lng };
-      }
-    }
-
-    const qMatch = trimmed.match(/[?&](?:q|ll)=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
-    if (qMatch) {
-      const lat = parseFloat(qMatch[1]);
-      const lng = parseFloat(qMatch[2]);
-      if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
-        return { lat, lng };
-      }
-    }
-
+    // 4. Direction/Search path พิกัดปลายทาง
     const dirMatch = trimmed.match(/\/(?:dir|search)\/[^/]*\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/) || trimmed.match(/\/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
     if (dirMatch) {
       const lat = parseFloat(dirMatch[1]);
       const lng = parseFloat(dirMatch[2]);
-      if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+      if (isValidLatLng(lat, lng)) {
         return { lat, lng };
       }
     }
@@ -177,7 +322,6 @@ const EditWellnessHub = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (isLoading) return;
-    setErrorMessage("");
 
     const name = String(formData.wellnessHubName || "").trim();
     const categoryId = String(formData.categoryId || "").trim();
@@ -186,108 +330,104 @@ const EditWellnessHub = () => {
     const districtId = String(formData.districtId || "").trim();
     const googleMapsLink = String(formData.googleMapsLink || "").trim();
 
-    // 1. ชื่อสถานประกอบการ: 2-100 ตัวอักษร
-    if (!name || name.length < 2 || name.length > 100 || !/^[a-zA-Z0-9\u0E00-\u0E7F\s/.\-()&,'#+]+$/.test(name)) {
-      setErrorMessage("กรุณาระบุชื่อสถานประกอบการให้ถูกต้อง (2-100 ตัวอักษร)");
-      setShowErrorPopup(true);
+    // 1. ชื่อสถานประกอบการ: 5-100 ตัวอักษร (ฟิลด์เดียวที่บังคับ)
+    if (!name || name.length < 5 || name.length > 100) {
+      setStatusModal({
+        isOpen: true,
+        type: "warning",
+        title: "กรุณากรอกข้อมูลให้ถูกต้อง",
+        message: "กรุณาระบุชื่อสถานประกอบการ ความยาว 5-100 ตัวอักษร",
+      });
       return;
     }
 
-    // 2. หมวดหมู่ธุรกิจ: ห้ามว่าง
-    if (!categoryId) {
-      setErrorMessage("กรุณาเลือกหมวดหมู่ธุรกิจ");
-      setShowErrorPopup(true);
+    // 2. เบอร์โทรศัพท์: ไม่บังคับ แต่ถ้ากรอกต้องเป็นตัวเลข 9-10 หลัก หรือเบอร์ฉุกเฉิน ไม่มีช่องว่าง
+    if (tel && !/^(1669|[0-9]{3,4}|[0-9]{9,10})$/.test(tel)) {
+      setStatusModal({
+        isOpen: true,
+        type: "warning",
+        title: "กรุณากรอกข้อมูลให้ถูกต้อง",
+        message: "เบอร์โทรศัพท์ต้องเป็นตัวเลข 9-10 หลัก หรือเบอร์ฉุกเฉิน (เช่น 1669) โดยไม่มีช่องว่างหรืออักขระพิเศษ",
+      });
       return;
     }
 
-    // 3. เบอร์โทรศัพท์: ตัวเลข 9-10 หลัก
-    if (tel && !/^0\d{8,9}$/.test(tel) && !/^[0-9\-+\s]{9,15}$/.test(tel)) {
-      setErrorMessage("กรุณาระบุเบอร์โทรศัพท์ติดต่อให้ถูกต้อง (เช่น 0812345678)");
-      setShowErrorPopup(true);
+    // 3. ที่อยู่: ไม่บังคับ (ถ้ามีระบุต้องยาว 10-255 ตัวอักษร)
+    if (address && (address.length < 10 || address.length > 255)) {
+      setStatusModal({
+        isOpen: true,
+        type: "warning",
+        title: "กรุณากรอกข้อมูลให้ถูกต้อง",
+        message: "รายละเอียดที่อยู่ต้องมีความยาว 10-255 ตัวอักษร",
+      });
       return;
     }
 
-    // 4. ที่อยู่: 5-255 ตัวอักษร
-    if (!address || address.length < 5 || address.length > 255) {
-      setErrorMessage("กรุณาระบุรายละเอียดที่อยู่ให้ถูกต้อง (5-255 ตัวอักษร)");
-      setShowErrorPopup(true);
+    // 3.1 รายละเอียดสถานประกอบการ: ไม่บังคับ (ถ้ามีระบุต้องไม่เกิน 255 ตัวอักษร)
+    const description = String(formData.wellnessHubDescription || "").trim();
+    if (description && description.length > 255) {
+      setStatusModal({
+        isOpen: true,
+        type: "warning",
+        title: "กรุณากรอกข้อมูลให้ถูกต้อง",
+        message: "กรุณากรอกข้อมูลให้ถูกต้อง (รายละเอียดสถานประกอบการต้องมีความยาวไม่เกิน 255 ตัวอักษร)",
+      });
       return;
     }
 
-    // 5. อำเภอ: ห้ามว่าง
-    if (!districtId) {
-      setErrorMessage("กรุณาเลือกอำเภอที่ตั้ง");
-      setShowErrorPopup(true);
+    // 4. Google Maps: ห้ามว่าง ต้องเป็น URL ที่ถูกต้อง หรือใส่ #
+    if (!googleMapsLink) {
+      setStatusModal({
+        isOpen: true,
+        type: "warning",
+        title: "กรุณากรอกข้อมูลให้ถูกต้อง",
+        message: "กรุณาระบุลิงก์ Google Maps หรือใส่ # หากไม่มีลิงก์",
+      });
       return;
     }
 
-    // 6. Google Maps: ห้ามว่าง ต้องเป็น URL ที่ถูกต้อง
-    if (!googleMapsLink || /\s/.test(googleMapsLink) || !/^https?:\/\/.+/i.test(googleMapsLink)) {
-      setErrorMessage("กรุณาระบุลิงก์ Google Maps ให้ถูกต้อง (ขึ้นต้นด้วย http:// หรือ https:// และห้ามมีช่องว่าง)");
-      setShowErrorPopup(true);
-      return;
-    }
-
-    setIsLoading(true);
-
-    // 🔍 ดึงข้อมูลสถานประกอบการทั้งหมด เพื่อเช็กการซ้ำของชื่อและพิกัดแผนที่ (ยกเว้นรายการที่กำลังแก้ไขอยู่)
-    const parsedCoords = parseLatLngFromGoogleMapsLink(googleMapsLink);
-    try {
-      const existingHubsRes = await axiosInstance.get("http://localhost:8080/api/wellness-hubs");
-      const existingHubs = Array.isArray(existingHubsRes.data) ? existingHubsRes.data : [];
-
-      const otherHubs = existingHubs.filter(
-        (hub) => String(hub.licenseId) !== String(formData.licenseId) && String(hub.licenseId) !== String(id)
-      );
-
-      // 1) เช็กชื่อซ้ำ
-      const isDuplicateName = otherHubs.some(
-        (hub) => String(hub.wellnessHubName || "").trim().toLowerCase() === name.toLowerCase()
-      );
-      if (isDuplicateName) {
-        setIsLoading(false);
-        setErrorMessage("ชื่อสถานประกอบการนี้มีอยู่ในระบบแล้ว กรุณาใช้ชื่ออื่น");
-        setShowErrorPopup(true);
+    if (googleMapsLink !== "#") {
+      if (!isGoogleMapsUrl(googleMapsLink)) {
+        setStatusModal({
+          isOpen: true,
+          type: "warning",
+          title: "กรุณากรอกข้อมูลให้ถูกต้อง",
+          message: "ลิงก์ต้องเป็น URL ที่ถูกต้องจาก Google Maps (เช่น https://maps.app.goo.gl/... หรือ https://www.google.com/maps/...) และไม่มีช่องว่าง หรือใส่ #",
+        });
         return;
       }
-
-      // 2) เช็กพิกัด / ลิงก์ Google Maps ซ้ำ
-      if (parsedCoords) {
-        const isDuplicateLocation = otherHubs.some((hub) => {
-          const sameLink = hub.googleMapsLink && String(hub.googleMapsLink).trim() === googleMapsLink;
-          const hLat = parseFloat(hub.wellnessHubLatitude ?? hub.latitude);
-          const hLng = parseFloat(hub.wellnessHubLongitude ?? hub.longitude);
-
-          const sameCoords =
-            !isNaN(hLat) &&
-            !isNaN(hLng) &&
-            Math.abs(hLat - parsedCoords.lat) < 0.0001 &&
-            Math.abs(hLng - parsedCoords.lng) < 0.0001;
-
-          return sameLink || sameCoords;
-        });
-
-        if (isDuplicateLocation) {
-          setIsLoading(false);
-          setErrorMessage("พิกัดแผนที่ หรือลิงก์ Google Maps นี้มีอยู่ในระบบแล้ว กรุณาตรวจสอบอีกครั้ง");
-          setShowErrorPopup(true);
-          return;
-        }
-      }
-    } catch (err) {
-      console.warn("⚠️ ไม่สามารถดึงข้อมูลมาเช็กซ้ำก่อนบันทึกได้:", err);
     }
+
+    const parsedCoords = googleMapsLink !== "#" ? parseLatLngFromGoogleMapsLink(googleMapsLink) : null;
+
+    setIsLoading(true);
+    setStatusModal({
+      isOpen: true,
+      type: "loading",
+      title: "กำลังบันทึกการแก้ไข...",
+      message: "กรุณารอสักครู่ ระบบกำลังบันทึกและปรับปรุงข้อมูลในฐานข้อมูลกลาง",
+    });
+
+    const certTypePayload = certificateList
+      .map((c) => c.trim())
+      .filter(Boolean)
+      .join(", ");
 
     const payload = {
       licenseId: formData.licenseId,
       wellnessHubName: name,
-      telInformation: tel,
-      certificateType: formData.certificateType || null,
+      telInformation: tel || null,
+      certificateType: certTypePayload || null,
       address: address,
       googleMapsLink: googleMapsLink,
       status: formData.status || "ACTIVE",
       category: categoryId ? { categoryId: categoryId } : null,
       district: districtId ? { districtId: parseInt(districtId, 10) } : null,
+      wellnessHubImg: formData.wellnessHubImg || null,
+      wellnessHubGallery: formData.wellnessHubGallery || null,
+      wellnessHubDescription: description || null,
+      contactInformation: formData.contactInformation || null,
+      operatingHours: formData.operatingHours || null,
     };
 
     if (parsedCoords) {
@@ -301,31 +441,35 @@ const EditWellnessHub = () => {
         payload,
       );
       clearWellnessHubCache();
+      clearDashboardCache();
       setIsLoading(false);
 
-      navigate("/listWellnesshub", {
-        state: {
-          showToast: true,
-          toastType: "success",
-          toastMessage: "แก้ไขและลงรับข้อมูลในตารางกลางเสร็จสิ้น",
-        },
+      setStatusModal({
+        isOpen: true,
+        type: "success",
+        title: "แก้ไขข้อมูลสถานประกอบการสำเร็จ",
+        message: "ระบบได้บันทึกและปรับปรุงข้อมูลสถานประกอบการเรียบร้อยแล้ว",
       });
     } catch (error) {
       setIsLoading(false);
-      setErrorMessage(
-        "ไม่สามารถแก้ไขข้อมูลสถานประกอบการได้ กรุณาลองใหม่อีกครั้ง",
-      );
-      setShowErrorPopup(true);
+      const is400 = error.response && error.response.status === 400;
+      const is404 = error.response && error.response.status === 404;
+      const errorMessage =
+        error.response?.data?.message ||
+        "ไม่สามารถแก้ไขข้อมูลสถานประกอบการได้ กรุณาลองใหม่อีกครั้ง";
+
+      setStatusModal({
+        isOpen: true,
+        type: is400 ? "warning" : "error",
+        title: is400
+          ? "กรุณากรอกข้อมูลให้ถูกต้อง"
+          : is404
+          ? "ไม่พบข้อมูลสถานประกอบการ"
+          : "ไม่สามารถแก้ไขข้อมูลสถานประกอบการได้ กรุณาลองใหม่อีกครั้ง",
+        message: errorMessage,
+      });
     }
   };
-
-  if (isLoading) {
-    return (
-      <div className="gov-loading-container">
-        <p>กำลังส่งและปรับปรุงข้อมูลในฐานข้อมูลกลาง...</p>
-      </div>
-    );
-  }
 
   const handleLogout = () => {
     localStorage.removeItem("adminName");
@@ -416,12 +560,11 @@ const EditWellnessHub = () => {
                 </div>
 
                 <div className="form-group">
-                  <label>หมวดหมู่ธุรกิจ *</label>
+                  <label>หมวดหมู่ธุรกิจ</label>
                   <select
                     name="categoryId"
                     value={formData.categoryId}
                     onChange={handleChange}
-                    required
                   >
                     <option value="">-- เลือกหมวดหมู่ --</option>
                     {categories.map((category) => (
@@ -435,117 +578,45 @@ const EditWellnessHub = () => {
                   </select>
                 </div>
 
-                <div className="form-group">
-                  <label>ประเภทใบรับรองศูนย์เวลเนส</label>
-                  <div
-                    ref={certDropdownRef}
-                    className={`gov-multi-select ${isCertOpen ? "open" : ""}`}
-                  >
-                    <div
-                      className="gov-multi-select-trigger"
-                      onClick={() => setIsCertOpen((prev) => !prev)}
+                <div className="form-group full-width">
+                  <div className="gov-cert-header">
+                    <label>ประเภทใบรับรอง / มาตรฐาน (1 ใบต่อ 1 ช่อง)</label>
+                    <button
+                      type="button"
+                      className="gov-btn-add-cert"
+                      onClick={addCertField}
                     >
-                      <div className="gov-multi-select-value">
-                        {formData.certificateType ? (
-                          <div className="gov-multi-select-tags">
-                            {formData.certificateType.split(", ").filter(Boolean).map((cert) => (
-                              <span key={cert} className="gov-multi-select-tag">
-                                <span>{cert}</span>
-                                <button
-                                  type="button"
-                                  className="gov-multi-select-tag-del"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    const current = formData.certificateType.split(", ").filter(Boolean);
-                                    const next = current.filter((c) => c !== cert);
-                                    setFormData((prev) => ({
-                                      ...prev,
-                                      certificateType: next.join(", "),
-                                    }));
-                                  }}
-                                >
-                                  ×
-                                </button>
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="gov-multi-select-placeholder">
-                            -- เลือกประเภทใบรับรอง (เลือกได้หลายตัวเลือก) --
-                          </span>
-                        )}
-                      </div>
-                      <span className="gov-multi-select-caret">▾</span>
-                    </div>
-
-                    {isCertOpen && (
-                      <div className="gov-multi-select-dropdown">
-                        <div className="gov-multi-select-header">
-                          <span>
-                            เลือกประเภทใบรับรอง ({formData.certificateType ? formData.certificateType.split(", ").filter(Boolean).length : 0}/{WELLNESS_CERTIFICATE_OPTIONS.length})
-                          </span>
+                      + เพิ่มใบรับรอง
+                    </button>
+                  </div>
+                  <div className="gov-cert-list">
+                    {certificateList.map((cert, index) => (
+                      <div key={index} className="gov-cert-row">
+                        <input
+                          type="text"
+                          className="gov-input-field"
+                          placeholder={`ระบุชื่อใบรับรอง / มาตรฐานที่ ${index + 1} (เช่น ศูนย์เวลเนสประเภทสปาเพื่อสุขภาพ)`}
+                          value={cert}
+                          maxLength={150}
+                          onChange={(e) => handleCertChange(index, e.target.value)}
+                        />
+                        {certificateList.length > 1 && (
                           <button
                             type="button"
-                            className="gov-multi-select-btn-all"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const current = formData.certificateType ? formData.certificateType.split(", ").filter(Boolean) : [];
-                              if (current.length === WELLNESS_CERTIFICATE_OPTIONS.length) {
-                                setFormData((prev) => ({ ...prev, certificateType: "" }));
-                              } else {
-                                setFormData((prev) => ({
-                                  ...prev,
-                                  certificateType: WELLNESS_CERTIFICATE_OPTIONS.join(", "),
-                                }));
-                              }
-                            }}
+                            className="gov-btn-del-cert"
+                            onClick={() => removeCertField(index)}
+                            title="ลบช่องใบรับรองนี้"
                           >
-                            {formData.certificateType && formData.certificateType.split(", ").filter(Boolean).length === WELLNESS_CERTIFICATE_OPTIONS.length
-                              ? "ล้างทั้งหมด"
-                              : "เลือกทั้งหมด"}
+                            ✕ ลบ
                           </button>
-                        </div>
-
-                        <div className="gov-multi-select-list">
-                          {WELLNESS_CERTIFICATE_OPTIONS.map((option) => {
-                            const current = formData.certificateType ? formData.certificateType.split(", ").filter(Boolean) : [];
-                            const checked = current.includes(option);
-                            return (
-                              <div
-                                key={option}
-                                className={`gov-multi-select-item ${checked ? "selected" : ""}`}
-                                onClick={() => {
-                                  let next;
-                                  if (checked) {
-                                    next = current.filter((c) => c !== option);
-                                  } else {
-                                    next = [...current, option];
-                                  }
-                                  setFormData((prev) => ({
-                                    ...prev,
-                                    certificateType: next.join(", "),
-                                  }));
-                                }}
-                              >
-                                <div
-                                  className={`gov-custom-cb ${checked ? "checked" : ""}`}
-                                >
-                                  {checked ? "✓" : ""}
-                                </div>
-                                <span className="gov-multi-select-item-text">
-                                  {option}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
+                        )}
                       </div>
-                    )}
+                    ))}
                   </div>
                 </div>
 
                 <div className="form-group">
-                  <label>เลขใบอนุญาตประกอบกิจการ *</label>
+                  <label>เลขใบอนุญาตประกอบกิจการ</label>
                   <input
                     type="text"
                     name="licenseId"
@@ -554,18 +625,29 @@ const EditWellnessHub = () => {
                   />
                 </div>
 
+                <div className="form-group">
+                  <label>ชื่อผู้ใช้งาน (Username)</label>
+                  <input
+                    type="text"
+                    name="username"
+                    value={formData.username || "-"}
+                    readOnly
+                    style={{ backgroundColor: "#f8fafc", color: "#475569", cursor: "not-allowed" }}
+                  />
+                </div>
+
                 <div
                   className={`form-group ${errors.telInformation ? "has-error" : ""
                     }`}
                 >
-                  <label>เบอร์โทรศัพท์ติดต่อ *</label>
+                  <label>เบอร์โทรศัพท์ติดต่อ</label>
                   <input
                     type="text"
                     name="telInformation"
                     maxLength={10}
                     value={formData.telInformation}
                     onChange={handleChange}
-                    required
+                    placeholder="เช่น 053123456"
                   />
                   <div className="char-counter">{(formData.telInformation || "").length}/10</div>
                   {errors.telInformation && (
@@ -574,33 +656,110 @@ const EditWellnessHub = () => {
                     </span>
                   )}
                 </div>
+
+                <div className="form-group full-width">
+                  <label>รายละเอียดสถานประกอบการ (ไม่บังคับ)</label>
+                  <textarea
+                    rows="4"
+                    name="wellnessHubDescription"
+                    maxLength={255}
+                    value={formData.wellnessHubDescription}
+                    onChange={handleChange}
+                    placeholder="ระบุรายละเอียดหรือจุดเด่นของสถานประกอบการ (สูงสุด 255 ตัวอักษร)..."
+                  />
+                  <div className="char-counter">{(formData.wellnessHubDescription || "").length}/255</div>
+                </div>
               </div>
 
               <div className="section-heading">
-                <span>2</span> สถานที่ตั้ง
+                <span>2</span> ภาพหน้าปกสถานประกอบการ (Cover Image)
+              </div>
+
+              <div className="gov-image-section">
+                <div className="gov-image-preview-wrapper">
+                  {imagePreview ? (
+                    <div className="gov-image-preview-container">
+                      <img
+                        src={imagePreview}
+                        alt={formData.wellnessHubName || "รูปหน้าปกสถานประกอบการ"}
+                        className="gov-image-preview"
+                      />
+                    </div>
+                  ) : (
+                    <div className="gov-image-empty-placeholder">
+                      <ImageIcon size={44} className="gov-image-empty-icon" />
+                      <span className="gov-image-empty-title">ยังไม่มีรูปภาพหน้าปก</span>
+                      <span className="gov-image-empty-subtitle">คลิกปุ่มด้านล่างเพื่อเลือกรูปภาพ</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="gov-image-controls">
+                  <div className="gov-image-guidelines">
+                    <h4>อัปโหลดรูปภาพหน้าปก</h4>
+                    <p>
+                      รองรับไฟล์ภาพนามสกุล .png, .jpg หรือ .jpeg ขนาดไม่เกิน 20 MB (แนะนำภาพแนวนอนสัดส่วน 16:9 เพื่อความสวยงาม)
+                    </p>
+                  </div>
+
+                  <div className="gov-image-btn-group">
+                    <label className="gov-btn-upload-image" htmlFor="cover-image-input">
+                      <Upload size={16} />
+                      <span>{imagePreview ? "เปลี่ยนรูปภาพหน้าปก" : "เลือกรูปภาพหน้าปก"}</span>
+                      <input
+                        id="cover-image-input"
+                        type="file"
+                        accept=".png,.jpg,.jpeg,image/png,image/jpeg"
+                        onChange={handleImageChange}
+                        style={{ display: "none" }}
+                      />
+                    </label>
+
+                    {imagePreview && (
+                      <button
+                        type="button"
+                        className="gov-btn-remove-image"
+                        onClick={handleRemoveImage}
+                        title="ลบรูปภาพหน้าปก"
+                      >
+                        <Trash2 size={16} />
+                        <span>ลบรูปภาพ</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {imageFileName && (
+                    <div className="gov-image-filename">
+                      <span>ไฟล์ที่เลือก:</span> <strong>{imageFileName}</strong>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="section-heading">
+                <span>3</span> สถานที่ตั้ง
               </div>
 
               <div className="form-group">
-                <label>รายละเอียดที่อยู่ *</label>
+                <label>รายละเอียดที่อยู่</label>
                 <textarea
                   rows="3"
                   name="address"
                   maxLength={255}
                   value={formData.address}
                   onChange={handleChange}
-                  required
+                  placeholder="ระบุรายละเอียดที่อยู่ เช่น เลขที่ ถนน ซอย"
                 />
                 <div className="char-counter">{(formData.address || "").length}/255</div>
               </div>
 
               <div className="form-grid-2">
                 <div className="form-group">
-                  <label>อำเภอที่ตั้ง *</label>
+                  <label>อำเภอที่ตั้ง</label>
                   <select
                     name="districtId"
                     value={formData.districtId}
                     onChange={handleChange}
-                    required
                   >
                     <option value="">-- เลือกอำเภอ --</option>
                     {districts.map((district) => (
@@ -621,6 +780,7 @@ const EditWellnessHub = () => {
                     name="googleMapsLink"
                     value={formData.googleMapsLink}
                     onChange={handleChange}
+                    placeholder="ระบุลิงก์ Google Maps หรือใส่ #"
                     required
                   />
                 </div>
@@ -644,22 +804,25 @@ const EditWellnessHub = () => {
         </div>
       </main>
 
-      {/* 🔴 Popup แจ้งเตือนข้อผิดพลาด (Error Modal) */}
-      {showErrorPopup && (
-        <div className="popup-bg">
-          <div className="popup">
-            <div className="popup-icon error">!</div>
-            <h3>เกิดข้อผิดพลาด</h3>
-            <p>{errorMessage}</p>
-            <button
-              className="confirm-btn"
-              onClick={() => setShowErrorPopup(false)}
-            >
-              ปิด
-            </button>
-          </div>
-        </div>
-      )}
+      {/* 🏛️ ป๊อปอัปแจ้งเตือนสถานะสำหรับแอดมิน (Admin Status Modal) */}
+      <AdminStatusModal
+        isOpen={statusModal.isOpen}
+        type={statusModal.type}
+        title={statusModal.title}
+        message={statusModal.message}
+        confirmText={statusModal.type === "success" ? "กลับสู่หน้ารายการ" : "ตกลง"}
+        cancelText="ปิด"
+        isEdit={true}
+        onConfirm={() => {
+          if (statusModal.type === "success") {
+            setStatusModal((prev) => ({ ...prev, isOpen: false }));
+            navigate("/listWellnesshub");
+          } else {
+            setStatusModal((prev) => ({ ...prev, isOpen: false }));
+          }
+        }}
+        onClose={() => setStatusModal((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 };
