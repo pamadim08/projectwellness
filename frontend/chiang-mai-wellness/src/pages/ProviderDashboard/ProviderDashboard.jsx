@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import { clearWellnessHubCache } from "../ListWellnesshub/ListWellnesshub";
 import { clearDashboardCache } from "../Dashboard/Dashboard";
+import { isGoogleMapsUrl } from "../../utils/googleMaps";
 
 import {
   AlertCircle,
@@ -330,31 +331,6 @@ function readFileAsDataUrl(file) {
 
     reader.readAsDataURL(file);
   });
-}
-
-function isGoogleMapsUrl(value) {
-  if (!hasValue(value)) {
-    return false;
-  }
-
-  try {
-    const parsedUrl = new URL(String(value).trim());
-
-    const hostname = parsedUrl.hostname.toLowerCase().replace(/^www\./, "");
-
-    const allowedHosts = [
-      "google.com",
-      "maps.google.com",
-      "maps.app.goo.gl",
-      "goo.gl",
-    ];
-
-    return allowedHosts.some((allowedHost) => {
-      return hostname === allowedHost || hostname.endsWith(`.${allowedHost}`);
-    });
-  } catch (error) {
-    return false;
-  }
 }
 
 function parseLatLngFromGoogleMapsLink(url) {
@@ -1278,9 +1254,8 @@ export default function ProviderDashboard() {
 
     if (errorKeys.length > 0) {
       const firstKey = errorKeys[0];
-      const firstErrorMessage = errors[firstKey];
 
-      showToast("error", firstErrorMessage || "กรุณากรอกข้อมูลให้ถูกต้อง");
+      showToast("error", "กรุณากรอกข้อมูลให้ถูกต้อง");
 
       const element =
         document.getElementById(firstKey) ||
@@ -1521,7 +1496,7 @@ export default function ProviderDashboard() {
         fieldTarget = "certificateType";
       }
 
-      showToast("error", errorMsg);
+      showToast("error", "ไม่สามารถแก้ไขข้อมูลสถานประกอบการได้ กรุณาลองใหม่อีกครั้ง");
 
       if (fieldTarget) {
         setTimeout(() => {

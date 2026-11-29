@@ -6,6 +6,7 @@ import AdminSidebar from "../../Components/AdminSidebar/AdminSidebar";
 import AdminStatusModal from "../../Components/AdminStatusModal/AdminStatusModal";
 import { clearWellnessHubCache } from "../ListWellnesshub/ListWellnesshub";
 import { clearDashboardCache } from "../Dashboard/Dashboard";
+import { isGoogleMapsUrl } from "../../utils/googleMaps";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCircleInfo,
@@ -230,13 +231,13 @@ const AddWellnessHub = () => {
       return;
     }
 
-    // 2. ชื่อสถานประกอบการ: 3-100 ตัวอักษร
-    if (!wellnessHubName || wellnessHubName.length < 3 || wellnessHubName.length > 100) {
+    // 2. ชื่อสถานประกอบการ: 5-100 ตัวอักษร
+    if (!wellnessHubName || wellnessHubName.length < 5 || wellnessHubName.length > 100) {
       setStatusModal({
         isOpen: true,
         type: "warning",
         title: "กรุณากรอกข้อมูลให้ถูกต้อง",
-        message: "กรุณากรอกข้อมูลให้ถูกต้อง (ระบุชื่อสถานประกอบการ ความยาว 3-100 ตัวอักษร)",
+        message: "กรุณากรอกข้อมูลให้ถูกต้อง (ระบุชื่อสถานประกอบการ ความยาว 5-100 ตัวอักษร)",
       });
       return;
     }
@@ -297,13 +298,13 @@ const AddWellnessHub = () => {
       return;
     }
 
-    // 7. Google Maps: ต้องเป็น URL ที่ถูกต้อง และห้ามมีช่องว่าง
-    if (!googleMapsLink || /\s/.test(googleMapsLink) || !/^https?:\/\/.+/i.test(googleMapsLink)) {
+    // 7. Google Maps: ต้องเป็น URL ที่ถูกต้องจาก Google Maps และห้ามมีช่องว่าง
+    if (!googleMapsLink || !isGoogleMapsUrl(googleMapsLink)) {
       setStatusModal({
         isOpen: true,
         type: "warning",
         title: "กรุณากรอกข้อมูลให้ถูกต้อง",
-        message: "กรุณากรอกข้อมูลให้ถูกต้อง (ระบุลิงก์ Google Maps ให้ถูกต้อง ขึ้นต้นด้วย http:// หรือ https:// และไม่มีช่องว่าง)",
+        message: "กรุณากรอกข้อมูลให้ถูกต้อง (ระบุลิงก์จาก Google Maps เช่น https://maps.app.goo.gl/... หรือ https://www.google.com/maps/... และไม่มีช่องว่าง)",
       });
       return;
     }
@@ -374,7 +375,7 @@ const AddWellnessHub = () => {
       setStatusModal({
         isOpen: true,
         type: "error",
-        title: "ไม่สามารถบันทึกข้อมูลได้",
+        title: "ไม่สามารถบันทึกข้อมูลสถานประกอบการได้ กรุณาลองใหม่อีกครั้ง",
         message: backendMessage || "ไม่สามารถบันทึกข้อมูลสถานประกอบการได้ กรุณาลองใหม่อีกครั้ง",
       });
     } finally {
@@ -407,7 +408,7 @@ const AddWellnessHub = () => {
                   type="text"
                   name="wellnessHubName"
                   className="gov-input-field"
-                  placeholder="ระบุชื่อสถานประกอบการ (3-100 ตัวอักษร)..."
+                  placeholder="ระบุชื่อสถานประกอบการ (5-100 ตัวอักษร)..."
                   maxLength={100}
                   value={formData.wellnessHubName}
                   onChange={handleChange}

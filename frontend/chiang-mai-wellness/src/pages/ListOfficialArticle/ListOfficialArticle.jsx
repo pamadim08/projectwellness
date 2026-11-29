@@ -190,7 +190,7 @@ function ListOfficialArticle() {
       setStatusModal({
         isOpen: true,
         type: "success",
-        title: "สำเร็จ",
+        title: "ลบบทความสำเร็จ",
         message: "ลบบทความสำเร็จ",
       });
     } catch (error) {
@@ -202,7 +202,7 @@ function ListOfficialArticle() {
       setStatusModal({
         isOpen: true,
         type: "error",
-        title: "เกิดข้อผิดพลาด",
+        title: "ไม่สามารถลบบทความได้ กรุณาลองอีกครั้ง",
         message: "ไม่สามารถลบบทความได้ กรุณาลองอีกครั้ง",
       });
     } finally {

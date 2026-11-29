@@ -33,15 +33,15 @@ function LoginAdmin() {
 
     // 1. ตรวจสอบเงื่อนไข Script Validation ก่อนส่งไปหลังบ้าน
     if (!username.trim()) {
-      setError("กรุณาระบุรหัสผู้ใช้งาน (Admin ID)");
+      setError("กรุณากรอกข้อมูลให้ถูกต้อง");
       return;
     }
     if (!password) {
-      setError("กรุณาระบุรหัสผ่าน (Password)");
+      setError("กรุณากรอกข้อมูลให้ถูกต้อง");
       return;
     }
     if (!usernameRegex.test(username) || !passwordRegex.test(password)) {
-      setError("รหัสผู้ใช้งานหรือรหัสผ่านไม่ถูกต้องตามรูปแบบ (Admin ID 6–10 ตัวอักษร, Password 1–8 ตัวอักษร)");
+      setError("กรุณากรอกข้อมูลให้ถูกต้อง");
       return;
     }
 
@@ -76,9 +76,9 @@ function LoginAdmin() {
         const msg = err.response.data?.message;
 
         if (status === 400) {
-          setError(msg || "ข้อมูลไม่ถูกต้อง");
+          setError("ไม่พบข้อมูลผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
         } else if (status === 401) {
-          setError(msg || "ไม่พบข้อมูลผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
+          setError("ไม่พบข้อมูลผู้ใช้หรือรหัสผ่านไม่ถูกต้อง");
         } else if (status === 500) {
           setError(msg || "เกิดข้อผิดพลาดจากระบบ กรุณาลองใหม่อีกครั้ง");
         } else {

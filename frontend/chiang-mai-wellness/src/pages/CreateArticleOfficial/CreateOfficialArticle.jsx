@@ -279,9 +279,9 @@ function CreateOfficialArticle() {
       err.title = "ชื่อบทความต้องมีความยาว 10–100 ตัวอักษร";
     }
 
-    // 2. รายละเอียดบทความ: ห้ามว่าง, Create: 50–2,500 ตัวอักษร, Edit: 20–2,500 ตัวอักษร
+    // 2. รายละเอียดบทความ: ห้ามว่าง, 20–2,500 ตัวอักษร (ทั้ง Create และ Edit)
     const rawDetailText = articleDetail.replace(/<[^>]*>/g, "").trim();
-    const minDetailLen = id ? 20 : 50;
+    const minDetailLen = 20;
     if (!rawDetailText) {
       err.detail = "กรุณาระบุเนื้อหาบทความ";
     } else if (rawDetailText.length < minDetailLen || rawDetailText.length > 2500) {
@@ -307,7 +307,7 @@ function CreateOfficialArticle() {
           isOpen: true,
           type: "warning",
           title: "กรุณากรอกข้อมูลให้ครบถ้วน",
-          message: "กรุณากรอกข้อมูลให้ครบถ้วน (ชื่อบทความ 10–100 ตัวอักษร, รายละเอียด 50–2,500 ตัวอักษร)",
+          message: "กรุณากรอกข้อมูลให้ครบถ้วน (ชื่อบทความ 10–100 ตัวอักษร, รายละเอียด 20–2,500 ตัวอักษร)",
         });
       }
       return false;
@@ -387,7 +387,7 @@ function CreateOfficialArticle() {
         setStatusModal({
           isOpen: true,
           type: is400 ? "warning" : "error",
-          title: is400 ? "กรุณากรอกข้อมูลให้ถูกต้องตามเงื่อนไข" : "ไม่สามารถแก้ไขข้อมูลได้",
+          title: is400 ? "กรุณากรอกข้อมูลให้ถูกต้องตามเงื่อนไข" : "ไม่สามารถแก้ไขข้อมูลบทความได้ กรุณาลองใหม่อีกครั้ง",
           message: errorMsg,
         });
       } else {
@@ -397,7 +397,7 @@ function CreateOfficialArticle() {
         setStatusModal({
           isOpen: true,
           type: is400 ? "warning" : "error",
-          title: is400 ? "กรุณากรอกข้อมูลให้ครบถ้วน" : "สร้างบทความไม่สำเร็จ",
+          title: is400 ? "กรุณากรอกข้อมูลให้ครบถ้วน" : "สร้างบทความไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
           message: errorMsg,
         });
       }

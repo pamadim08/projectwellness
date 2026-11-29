@@ -7,6 +7,7 @@ import AdminSidebar from "../../Components/AdminSidebar/AdminSidebar";
 import AdminStatusModal from "../../Components/AdminStatusModal/AdminStatusModal";
 import { clearWellnessHubCache } from "../ListWellnesshub/ListWellnesshub";
 import { clearDashboardCache } from "../Dashboard/Dashboard";
+import { isGoogleMapsUrl } from "../../utils/googleMaps";
 
 function normalizeImageSource(value) {
   if (!value) return "";
@@ -329,13 +330,13 @@ const EditWellnessHub = () => {
     const districtId = String(formData.districtId || "").trim();
     const googleMapsLink = String(formData.googleMapsLink || "").trim();
 
-    // 1. ชื่อสถานประกอบการ: 3-100 ตัวอักษร (ฟิลด์เดียวที่บังคับ)
-    if (!name || name.length < 3 || name.length > 100) {
+    // 1. ชื่อสถานประกอบการ: 5-100 ตัวอักษร (ฟิลด์เดียวที่บังคับ)
+    if (!name || name.length < 5 || name.length > 100) {
       setStatusModal({
         isOpen: true,
         type: "warning",
         title: "กรุณากรอกข้อมูลให้ถูกต้อง",
-        message: "กรุณาระบุชื่อสถานประกอบการ ความยาว 3-100 ตัวอักษร",
+        message: "กรุณาระบุชื่อสถานประกอบการ ความยาว 5-100 ตัวอักษร",
       });
       return;
     }
@@ -351,13 +352,13 @@ const EditWellnessHub = () => {
       return;
     }
 
-    // 3. ที่อยู่: ไม่บังคับ (ถ้ามีระบุต้องไม่เกิน 255 ตัวอักษร)
-    if (address && address.length > 255) {
+    // 3. ที่อยู่: ไม่บังคับ (ถ้ามีระบุต้องยาว 10-255 ตัวอักษร)
+    if (address && (address.length < 10 || address.length > 255)) {
       setStatusModal({
         isOpen: true,
         type: "warning",
         title: "กรุณากรอกข้อมูลให้ถูกต้อง",
-        message: "รายละเอียดที่อยู่ต้องมีความยาวไม่เกิน 255 ตัวอักษร",
+        message: "รายละเอียดที่อยู่ต้องมีความยาว 10-255 ตัวอักษร",
       });
       return;
     }
@@ -386,12 +387,12 @@ const EditWellnessHub = () => {
     }
 
     if (googleMapsLink !== "#") {
-      if (/\s/.test(googleMapsLink) || !/^https?:\/\/.+/i.test(googleMapsLink)) {
+      if (!isGoogleMapsUrl(googleMapsLink)) {
         setStatusModal({
           isOpen: true,
           type: "warning",
           title: "กรุณากรอกข้อมูลให้ถูกต้อง",
-          message: "ลิงก์ Google Maps ต้องเป็น URL ที่ถูกต้อง (ขึ้นต้นด้วย http:// หรือ https://) หรือใส่ #",
+          message: "ลิงก์ต้องเป็น URL ที่ถูกต้องจาก Google Maps (เช่น https://maps.app.goo.gl/... หรือ https://www.google.com/maps/...) และไม่มีช่องว่าง หรือใส่ #",
         });
         return;
       }
@@ -464,7 +465,7 @@ const EditWellnessHub = () => {
           ? "กรุณากรอกข้อมูลให้ถูกต้อง"
           : is404
           ? "ไม่พบข้อมูลสถานประกอบการ"
-          : "เกิดข้อผิดพลาดในการบันทึกข้อมูล",
+          : "ไม่สามารถแก้ไขข้อมูลสถานประกอบการได้ กรุณาลองใหม่อีกครั้ง",
         message: errorMessage,
       });
     }

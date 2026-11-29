@@ -1171,24 +1171,31 @@ const CreateMainRoute = () => {
       return;
     }
 
-    // 2. ตรวจสอบชื่อเส้นทาง: 5-50 ตัวอักษร
+    // 2. ตรวจสอบชื่อเส้นทาง: 5-50 ตัวอักษร (ใช้อักขระพิเศษได้)
     if (!trimmedRouteName || trimmedRouteName.length < 5 || trimmedRouteName.length > 50) {
       setStatusModal({
         isOpen: true,
         type: "warning",
-        title: "กรุณากรอกข้อมูลให้ครบถ้วน",
-        message: "กรุณากรอกข้อมูลให้ครบถ้วน (ชื่อเส้นทางความยาว 5–50 ตัวอักษร)",
+        title: id ? "กรุณากรอกข้อมูลให้ถูกต้อง" : "กรุณากรอกข้อมูลให้ครบถ้วน",
+        message: `${id ? "กรุณากรอกข้อมูลให้ถูกต้อง" : "กรุณากรอกข้อมูลให้ครบถ้วน"} (ชื่อเส้นทางความยาว 5–50 ตัวอักษร)`,
       });
       return;
     }
 
-    // 3. ตรวจสอบรายละเอียดเส้นทาง: ว่างได้ แต่ถ้ามีต้อง 10–255 ตัวอักษร
-    if (trimmedDescription.length > 0 && (trimmedDescription.length < 10 || trimmedDescription.length > 255)) {
+    // 3. ตรวจสอบรายละเอียดเส้นทาง: ว่างได้
+    //    Create: ถ้ามีต้อง 10–255 ตัวอักษร / Edit: ไม่เกิน 255 ตัวอักษร
+    const minDescriptionLength = id ? 0 : 10;
+    if (
+      trimmedDescription.length > 0 &&
+      (trimmedDescription.length < minDescriptionLength || trimmedDescription.length > 255)
+    ) {
       setStatusModal({
         isOpen: true,
         type: "warning",
-        title: "กรุณากรอกข้อมูลให้ครบถ้วน",
-        message: "กรุณากรอกข้อมูลให้ครบถ้วน (รายละเอียดเส้นทางความยาว 10–255 ตัวอักษร)",
+        title: id ? "กรุณากรอกข้อมูลให้ถูกต้อง" : "กรุณากรอกข้อมูลให้ครบถ้วน",
+        message: id
+          ? "กรุณากรอกข้อมูลให้ถูกต้อง (รายละเอียดเส้นทางความยาวไม่เกิน 255 ตัวอักษร)"
+          : "กรุณากรอกข้อมูลให้ครบถ้วน (รายละเอียดเส้นทางความยาว 10–255 ตัวอักษร)",
       });
       return;
     }
@@ -1283,12 +1290,12 @@ const CreateMainRoute = () => {
       if (id) {
         const is400 = err.response && err.response.status === 400;
         const errorMessage = is400
-          ? (err.response?.data?.message || "กรุณากรอกข้อมูลให้ครบถ้วน")
+          ? (err.response?.data?.message || "กรุณากรอกข้อมูลให้ถูกต้อง")
           : "ไม่สามารถแก้ไขข้อมูลเส้นทางหลักได้ กรุณาลองใหม่อีกครั้ง";
         setStatusModal({
           isOpen: true,
           type: is400 ? "warning" : "error",
-          title: is400 ? "กรุณากรอกข้อมูลให้ครบถ้วน" : "ไม่สามารถแก้ไขข้อมูลได้",
+          title: is400 ? "กรุณากรอกข้อมูลให้ถูกต้อง" : "ไม่สามารถแก้ไขข้อมูลเส้นทางหลักได้ กรุณาลองใหม่อีกครั้ง",
           message: errorMessage,
         });
       } else {
@@ -1299,7 +1306,7 @@ const CreateMainRoute = () => {
         setStatusModal({
           isOpen: true,
           type: is400 ? "warning" : "error",
-          title: is400 ? "กรุณากรอกข้อมูลให้ครบถ้วน" : "บันทึกเส้นทางไม่สำเร็จ",
+          title: is400 ? "กรุณากรอกข้อมูลให้ครบถ้วน" : "บันทึกเส้นทางไม่สำเร็จ กรุณาลองอีกครั้ง",
           message: errorMessage,
         });
       }

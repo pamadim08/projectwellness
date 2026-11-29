@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import "./RequestWellnessHubAccount.css";
+import { isGoogleMapsUrl } from "../../utils/googleMaps";
 
 const API_BASE_URL = "http://localhost:8080/api";
 const MAX_COVER_SIZE = 20 * 1024 * 1024;
@@ -106,7 +107,7 @@ function getErrorMessage(error) {
   return (
     error.response?.data?.message ||
     error.response?.data ||
-    "ไม่สามารถส่งคำขอได้ กรุณาลองใหมู่อีกครั้ง"
+    "เกิดข้อผิดพลาดในการส่งข้อมูล กรุณาลองใหม่อีกครั้ง"
   );
 }
 
@@ -645,8 +646,8 @@ export default function RequestWellnessHubAccount() {
     const hubName = formData.wellnessHubName.trim();
     if (!hubName) {
       errors.wellnessHubName = "กรุณาระบุชื่อสถานประกอบการ";
-    } else if (hubName.length < 3 || hubName.length > 100) {
-      errors.wellnessHubName = "ชื่อสถานประกอบการต้องมีความยาว 3–100 ตัวอักษร";
+    } else if (hubName.length < 5 || hubName.length > 100) {
+      errors.wellnessHubName = "ชื่อสถานประกอบการต้องมีความยาว 5–100 ตัวอักษร";
     }
 
     const licenseId = formData.licenseId.trim();
@@ -681,9 +682,9 @@ export default function RequestWellnessHubAccount() {
       errors.googleMapsLink = "กรุณาระบุลิงก์ Google Maps";
     } else if (/\s/.test(formData.googleMapsLink)) {
       errors.googleMapsLink = "ลิงก์ Google Maps ต้องไม่มีช่องว่าง";
-    } else if (!/^https?:\/\//i.test(gmapsLink)) {
+    } else if (!isGoogleMapsUrl(gmapsLink)) {
       errors.googleMapsLink =
-        "ลิงก์ Google Maps ต้องขึ้นต้นด้วย http:// หรือ https://";
+        "ต้องเป็นลิงก์จาก Google Maps (เช่น https://maps.app.goo.gl/... หรือ https://www.google.com/maps/...)";
     }
 
     const hubDescription = formData.wellnessHubDescription.trim();
@@ -969,7 +970,7 @@ export default function RequestWellnessHubAccount() {
       setStatusModal({
         isOpen: true,
         type: "success",
-        title: "นำส่งเอกสารคำขอสำเร็จ!",
+        title: "ส่งข้อมูลสำเร็จ!!",
         message: `ระบบได้นำส่งเอกสารคำร้องขอเปิดใช้งานสำหรับ "${name}" ไปยังเจ้าหน้าที่เรียบร้อยแล้ว`,
         hubName: name,
         email: formData.userEmail.trim(),
@@ -999,7 +1000,9 @@ export default function RequestWellnessHubAccount() {
       setStatusModal({
         isOpen: true,
         type: isDuplicate ? "warning" : "error",
-        title: isDuplicate ? "ข้อมูลซ้ำในระบบ" : "ไม่สามารถส่งคำขอได้",
+        title: isDuplicate
+          ? "ข้อมูลซ้ำในระบบ"
+          : "เกิดข้อผิดพลาดในการส่งข้อมูล กรุณาลองใหม่อีกครั้ง",
         message: errorMsg,
       });
     } finally {
@@ -1146,7 +1149,7 @@ export default function RequestWellnessHubAccount() {
                     maxLength={100}
                     value={formData.wellnessHubName}
                     onChange={handleInputChange}
-                    placeholder="เช่น นวดแผนไทย เชียงใหม่ (3–100 ตัวอักษร)"
+                    placeholder="เช่น นวดแผนไทย เชียงใหม่ (5–100 ตัวอักษร)"
                     className={
                       formErrors.wellnessHubName
                         ? "request-account-input--error"
