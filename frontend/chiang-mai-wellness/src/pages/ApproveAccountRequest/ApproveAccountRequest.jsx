@@ -1174,6 +1174,7 @@ function ApproveAccountRequest() {
           {/* Action Buttons */}
           <div className="action-area" style={{ marginTop: "30px" }}>
             <button
+              id="approve-request-btn"
               className="approve-btn"
               onClick={() => {
                 setShowApproveEmailPreview(false);
@@ -1185,6 +1186,7 @@ function ApproveAccountRequest() {
             </button>
 
             <button
+              id="reject-request-btn"
               className="reject-btn"
               onClick={() => {
                 setReason("");
@@ -1271,6 +1273,7 @@ function ApproveAccountRequest() {
             <div className="popup-buttons">
               <button
                 type="button"
+                id="approve-modal-cancel-btn"
                 className="cancel-btn"
                 onClick={() => {
                   setShowApprove(false);
@@ -1283,6 +1286,7 @@ function ApproveAccountRequest() {
 
               <button
                 type="button"
+                id="approve-modal-confirm-btn"
                 className="confirm-btn"
                 onClick={handleApprove}
                 disabled={isSubmitting}
@@ -1413,6 +1417,7 @@ function ApproveAccountRequest() {
             <div className="popup-buttons">
               <button
                 type="button"
+                id="reject-modal-cancel-btn"
                 className="cancel-btn"
                 onClick={() => {
                   setShowReject(false);
@@ -1425,6 +1430,7 @@ function ApproveAccountRequest() {
 
               <button
                 type="button"
+                id="reject-modal-confirm-btn"
                 className="confirm-btn confirm-btn--reject"
                 onClick={handleReject}
                 disabled={isSubmitting}

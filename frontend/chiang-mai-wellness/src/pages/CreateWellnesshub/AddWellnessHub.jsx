@@ -397,15 +397,16 @@ const AddWellnessHub = () => {
           </header>
 
           <div className="form-card">
-            <form onSubmit={handleSubmit}>
+            <form id="add-wellness-hub-form" onSubmit={handleSubmit}>
               <div className="section-divider">
                 <FontAwesomeIcon icon={faCircleInfo} /> ข้อมูลทั่วไปของธุรกิจ
               </div>
 
               <div className="form-group">
-                <label>ชื่อสถานประกอบการ*</label>
+                <label htmlFor="hub-name-input">ชื่อสถานประกอบการ*</label>
                 <input
                   type="text"
+                  id="hub-name-input"
                   name="wellnessHubName"
                   className="gov-input-field"
                   placeholder="ระบุชื่อสถานประกอบการ (5-100 ตัวอักษร)..."
@@ -419,8 +420,9 @@ const AddWellnessHub = () => {
 
               <div className="form-grid">
                 <div className="form-group">
-                  <label>หมวดหมู่ธุรกิจ*</label>
+                  <label htmlFor="hub-category-select">หมวดหมู่ธุรกิจ*</label>
                   <select
+                    id="hub-category-select"
                     name="categoryId"
                     className="gov-input-field"
                     value={formData.categoryId}
@@ -443,6 +445,7 @@ const AddWellnessHub = () => {
                     <label>ประเภทใบรับรอง / มาตรฐาน (1 ใบต่อ 1 ช่อง)</label>
                     <button
                       type="button"
+                      id="hub-add-cert-btn"
                       className="gov-btn-add-cert"
                       onClick={addCertField}
                     >
@@ -478,9 +481,10 @@ const AddWellnessHub = () => {
 
               <div className="form-grid">
                 <div className="form-group">
-                  <label>เลขใบอนุญาตประกอบกิจการ (รหัส)*</label>
+                  <label htmlFor="hub-license-input">เลขใบอนุญาตประกอบกิจการ (รหัส)*</label>
                   <input
                     type="text"
+                    id="hub-license-input"
                     name="licenseId"
                     className="gov-input-field"
                     placeholder="ระบุเลขที่ใบอนุญาต (10-13 หลัก)"
@@ -495,12 +499,13 @@ const AddWellnessHub = () => {
                 </div>
 
                 <div className="form-group">
-                  <label>
+                  <label htmlFor="hub-username-input">
                     ชื่อผู้ใช้งาน (Username)*{" "}
                     <span className="badge-autogen">สร้างให้อัตโนมัติ</span>
                   </label>
                   <input
                     type="text"
+                    id="hub-username-input"
                     name="username"
                     className="gov-input-field gov-readonly-field"
                     placeholder="ระบบสร้างให้อัตโนมัติตามเลขใบอนุญาต"
@@ -519,9 +524,10 @@ const AddWellnessHub = () => {
 
               <div className="form-grid">
                 <div className="form-group">
-                  <label>เบอร์โทรศัพท์ติดต่อ</label>
+                  <label htmlFor="hub-tel-input">เบอร์โทรศัพท์ติดต่อ</label>
                   <input
                     type="text"
+                    id="hub-tel-input"
                     name="telInformation"
                     className="gov-input-field"
                     placeholder="ระบุเบอร์โทรศัพท์..."
@@ -535,9 +541,10 @@ const AddWellnessHub = () => {
                 </div>
 
                 <div className="form-group">
-                  <label>ช่องทางการติดต่ออื่น ๆ</label>
+                  <label htmlFor="hub-contact-input">ช่องทางการติดต่ออื่น ๆ</label>
                   <input
                     type="text"
+                    id="hub-contact-input"
                     name="contactInformation"
                     className="gov-input-field"
                     placeholder="เช่น Line ID, Facebook Page"
@@ -552,8 +559,9 @@ const AddWellnessHub = () => {
               </div>
 
               <div className="form-group">
-                <label>รายละเอียดสถานประกอบการ (ไม่บังคับ)</label>
+                <label htmlFor="hub-description-input">รายละเอียดสถานประกอบการ (ไม่บังคับ)</label>
                 <textarea
+                  id="hub-description-input"
                   name="wellnessHubDescription"
                   className="gov-input-field gov-textarea"
                   placeholder="ระบุรายละเอียดหรือจุดเด่นของสถานประกอบการ (สูงสุด 255 ตัวอักษร)..."
@@ -572,8 +580,9 @@ const AddWellnessHub = () => {
               </div>
 
               <div className="form-group">
-                <label>รายละเอียดที่อยู่*</label>
+                <label htmlFor="hub-address-input">รายละเอียดที่อยู่*</label>
                 <textarea
+                  id="hub-address-input"
                   name="address"
                   className="gov-input-field gov-textarea"
                   placeholder="ระบุรายละเอียดที่อยู่ (10-255 ตัวอักษร)..."
@@ -587,8 +596,9 @@ const AddWellnessHub = () => {
 
               <div className="form-grid">
                 <div className="form-group">
-                  <label>อำเภอที่ตั้ง*</label>
+                  <label htmlFor="hub-district-select">อำเภอที่ตั้ง*</label>
                   <select
+                    id="hub-district-select"
                     name="districtId"
                     className="gov-input-field"
                     value={formData.districtId}
@@ -607,9 +617,10 @@ const AddWellnessHub = () => {
                 </div>
 
                 <div className="form-group">
-                  <label>ลิงก์ Google Maps (URL)*</label>
+                  <label htmlFor="hub-maplink-input">ลิงก์ Google Maps (URL)*</label>
                   <input
                     type="url"
+                    id="hub-maplink-input"
                     name="googleMapsLink"
                     className="gov-input-field"
                     placeholder="https://maps.google.com/..."
@@ -624,6 +635,7 @@ const AddWellnessHub = () => {
               <div className="form-actions">
                 <button
                   type="button"
+                  id="hub-cancel-btn"
                   className="btn-gov-cancel"
                   onClick={() => navigate("/listWellnesshub")}
                   disabled={isLoading}
@@ -633,6 +645,7 @@ const AddWellnessHub = () => {
 
                 <button
                   type="submit"
+                  id="hub-submit-btn"
                   className="btn-gov-save"
                   disabled={isLoading}
                   style={isLoading ? { opacity: 0.7, cursor: "not-allowed" } : {}}

@@ -317,6 +317,7 @@ function ListOfficialArticle() {
             <div className="article-delete-popup-actions">
               <button
                 type="button"
+                id="article-delete-modal-cancel-btn"
                 className="btn-cancel-delete-article"
                 disabled={deletingId !== null}
                 onClick={() => {
@@ -329,6 +330,7 @@ function ListOfficialArticle() {
 
               <button
                 type="button"
+                id="article-delete-modal-confirm-btn"
                 className="btn-confirm-delete-article"
                 disabled={deletingId !== null}
                 onClick={handleDeleteArticle}
@@ -356,7 +358,7 @@ function ListOfficialArticle() {
           </header>
 
           <div className="official-article-action-bar">
-            <Link to="/createOfficialArticle" className="btn-add-article">
+            <Link id="article-list-add-new-link" to="/createOfficialArticle" className="btn-add-article">
               <FontAwesomeIcon icon={faPlus} />
               เพิ่มบทความใหม่
             </Link>
@@ -364,6 +366,7 @@ function ListOfficialArticle() {
 
           <section className="article-filter-bar">
             <input
+              id="article-list-search-input"
               type="text"
               className="article-filter-input"
               placeholder="ค้นหาชื่อบทความหรือผู้เขียน..."
@@ -380,6 +383,7 @@ function ListOfficialArticle() {
             />
 
             <select
+              id="article-list-category-select"
               className="article-filter-select"
               value={selectedCategory}
               onChange={(event) => handleCategoryChange(event.target.value)}
@@ -394,6 +398,7 @@ function ListOfficialArticle() {
             </select>
 
             <button
+              id="article-list-search-btn"
               type="button"
               className="btn-article-search"
               onClick={handleSearch}
@@ -403,6 +408,7 @@ function ListOfficialArticle() {
             </button>
 
             <button
+              id="article-list-reset-btn"
               type="button"
               className="btn-article-reset"
               onClick={handleResetFilter}

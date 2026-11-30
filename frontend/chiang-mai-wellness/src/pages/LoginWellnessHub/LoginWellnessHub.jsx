@@ -296,6 +296,7 @@ export default function LoginWellnessHub() {
 
         <section className="provider-login-form-section">
           <form
+            id="providerLoginForm"
             className="provider-login-form"
             onSubmit={handleSubmit}
             noValidate
@@ -383,6 +384,7 @@ export default function LoginWellnessHub() {
 
                 <button
                   type="button"
+                  id="providerPasswordToggle"
                   className="provider-login-password-toggle"
                   aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
                   onClick={() =>
@@ -395,12 +397,12 @@ export default function LoginWellnessHub() {
               </div>
 
               {errors.password && (
-                <p className="provider-login-field-error">{errors.password}</p>
+                <p className="provider-login-field-error" id="providerPasswordError">{errors.password}</p>
               )}
             </div>
 
             {errors.submit && (
-              <div className="provider-login-submit-error" role="alert">
+              <div className="provider-login-submit-error" id="providerLoginSubmitError" role="alert">
                 <CircleAlert />
 
                 <span>{errors.submit}</span>
@@ -409,6 +411,7 @@ export default function LoginWellnessHub() {
 
             <button
               type="submit"
+              id="providerLoginSubmitBtn"
               className="provider-login-submit-button"
               disabled={submitting}
             >
@@ -440,6 +443,7 @@ export default function LoginWellnessHub() {
             <div className="provider-login-help">
               <Link
                 to="/request-wellness-hub-account"
+                id="providerLoginRegisterLink"
                 className="provider-login-help__request"
               >
                 <UserPlus size={15} />

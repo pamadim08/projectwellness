@@ -203,6 +203,7 @@ export default function AdminSidebar({
             <div className="admin-sidebar-popup-actions">
               <button
                 type="button"
+                id="admin-logout-cancel-btn"
                 className="admin-sidebar-btn admin-sidebar-btn--cancel"
                 onClick={handleCancelLogout}
               >
@@ -211,6 +212,7 @@ export default function AdminSidebar({
 
               <button
                 type="button"
+                id="admin-logout-confirm-btn"
                 className="admin-sidebar-btn admin-sidebar-btn--confirm"
                 onClick={handleConfirmLogout}
               >
@@ -281,6 +283,7 @@ export default function AdminSidebar({
 
           <Link
             to="/dashboard"
+            id="admin-nav-dashboard"
             title="แผงควบคุมหลัก"
             className={`admin-sidebar-menu-item ${
               isDashboardActive ? "active" : ""
@@ -292,6 +295,7 @@ export default function AdminSidebar({
 
           <Link
             to="/listAccountRequest"
+            id="admin-nav-requests"
             title={
               Number.isFinite(pendingCount) && pendingCount > 0
                 ? `ตรวจสอบคำขอสิทธิ์ (${pendingCount} รายการรอพิจารณา)`
@@ -325,6 +329,7 @@ export default function AdminSidebar({
 
           <Link
             to="/listWellnessHub"
+            id="admin-nav-wellness-hubs"
             title="จัดการสถานประกอบการ"
             className={`admin-sidebar-menu-item ${
               isWellnessHubActive ? "active" : ""
@@ -336,6 +341,7 @@ export default function AdminSidebar({
 
           <Link
             to="/listMainRoute"
+            id="admin-nav-routes"
             title="จัดการเส้นทางสุขภาพ"
             className={`admin-sidebar-menu-item ${
               isRouteActive ? "active" : ""
@@ -347,6 +353,7 @@ export default function AdminSidebar({
 
           <Link
             to="/listOfficialArticle"
+            id="admin-nav-articles"
             title="จัดการบทความ"
             className={`admin-sidebar-menu-item ${
               isArticleActive ? "active" : ""
@@ -360,6 +367,7 @@ export default function AdminSidebar({
         {/* Logout Button */}
         <button
           type="button"
+          id="admin-sidebar-logout-btn"
           className="admin-sidebar-logout-button"
           onClick={handleLogoutClick}
           title="ออกจากระบบ"

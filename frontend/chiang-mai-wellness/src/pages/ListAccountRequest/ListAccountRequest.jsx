@@ -346,6 +346,7 @@ function ListAccountRequest() {
 
           <section className="account-request-filter-bar">
             <input
+              id="account-request-search-input"
               type="text"
               className="account-request-filter-input"
               placeholder="ค้นหาชื่อสถานประกอบการ เลขใบอนุญาต ผู้ยื่นคำร้อง หรืออีเมล..."
@@ -362,6 +363,7 @@ function ListAccountRequest() {
             />
 
             <select
+              id="account-request-status-select"
               className="account-request-filter-select"
               value={statusFilter}
               onChange={(event) => handleStatusChange(event.target.value)}
@@ -373,6 +375,7 @@ function ListAccountRequest() {
             </select>
 
             <button
+              id="account-request-search-btn"
               type="button"
               className="account-request-search-button"
               onClick={handleSearch}
@@ -382,6 +385,7 @@ function ListAccountRequest() {
             </button>
 
             <button
+              id="account-request-reset-btn"
               type="button"
               className="account-request-reset-button"
               onClick={handleResetFilter}

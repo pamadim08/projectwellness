@@ -180,7 +180,7 @@ const ListMainRoute = () => {
           </header>
 
           <div className="action-bar-top">
-            <Link to="/createMainRoute" className="gov-btn-add-route-new">
+            <Link id="route-list-add-new-link" to="/createMainRoute" className="gov-btn-add-route-new">
               <i
                 className="fa-solid fa-plus"
                 style={{ marginRight: "6px" }}
@@ -348,6 +348,7 @@ const ListMainRoute = () => {
             <div className="route-delete-actions">
               <button
                 type="button"
+                id="route-delete-modal-cancel-btn"
                 className="btn-route-delete-cancel"
                 onClick={() => {
                   setShowDeletePopup(false);
@@ -359,6 +360,7 @@ const ListMainRoute = () => {
 
               <button
                 type="button"
+                id="route-delete-modal-confirm-btn"
                 className="btn-route-delete-confirm"
                 onClick={handleDeleteRoute}
               >

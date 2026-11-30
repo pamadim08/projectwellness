@@ -98,13 +98,15 @@ function LoginAdmin() {
           <p className="subtitle">Chiang Mai Wellness</p>
 
           {/* ส่วนแสดงข้อความแจ้งเตือน Error */}
-          {error && <div className="error-message">{error}</div>}
+          {error && <div className="error-message" id="admin-login-error-msg">{error}</div>}
 
-          <form onSubmit={handleLogin}>
+          <form onSubmit={handleLogin} id="admin-login-form">
             <div className="input-group">
-              <label>Admin ID</label>
+              <label htmlFor="admin-username-input">Admin ID</label>
               <div className="input-wrapper">
                 <input
+                  id="admin-username-input"
+                  name="username"
                   type="text"
                   placeholder="ระบุรหัสผู้ใช้งาน (6-10 ตัวอักษร)"
                   value={username}
@@ -114,9 +116,11 @@ function LoginAdmin() {
               </div>
             </div>
             <div className="input-group">
-              <label>Password</label>
+              <label htmlFor="admin-password-input">Password</label>
               <div className="input-wrapper input-wrapper--password">
                 <input
+                  id="admin-password-input"
+                  name="password"
                   type={showPassword ? "text" : "password"}
                   placeholder="ระบุรหัสผ่าน (ไม่เกิน 8 ตัวอักษร)"
                   value={password}
@@ -125,6 +129,7 @@ function LoginAdmin() {
                 />
                 <button
                   type="button"
+                  id="admin-password-toggle-btn"
                   className="btn-toggle-password"
                   onClick={() => setShowPassword(!showPassword)}
                   aria-label={showPassword ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}
@@ -134,12 +139,12 @@ function LoginAdmin() {
                 </button>
               </div>
             </div>
-            <button type="submit" className="btn-admin-login">
+            <button type="submit" id="admin-login-submit-btn" className="btn-admin-login">
               เข้าสู่ระบบจัดการข้อมูล
             </button>
           </form>
           <div className="footer-links">
-            <a href="/" className="back-link">
+            <a href="/" id="admin-login-back-home-link" className="back-link">
               กลับสู่หน้าหลัก
             </a>
           </div>

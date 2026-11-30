@@ -252,6 +252,7 @@ const ListWellnessHub = () => {
 
           <div className="action-bar-top">
             <button
+              id="hub-list-add-new-btn"
               className="btn-gov-add"
               onClick={() => navigate("/add-wellness")}
             >
@@ -261,6 +262,7 @@ const ListWellnessHub = () => {
 
           <div className="gov-filter-bar">
             <input
+              id="hub-list-search-input"
               type="text"
               className="gov-input"
               placeholder="ค้นหาชื่อสถานประกอบการ..."
@@ -278,6 +280,7 @@ const ListWellnessHub = () => {
             />
 
             <select
+              id="hub-list-category-select"
               className="gov-select"
               value={selectedCategory}
               onChange={(e) => {
@@ -296,6 +299,7 @@ const ListWellnessHub = () => {
             </select>
 
             <select
+              id="hub-list-district-select"
               className="gov-select"
               value={selectedDistrict}
               onChange={(e) => {
@@ -314,6 +318,7 @@ const ListWellnessHub = () => {
             </select>
 
             <button
+              id="hub-list-search-btn"
               className="btn-gov-search"
               onClick={() => {
                 setCurrentPage(1);
@@ -324,6 +329,7 @@ const ListWellnessHub = () => {
             </button>
 
             <button
+              id="hub-list-reset-btn"
               className="btn-gov-search"
               style={{ backgroundColor: "#6c757d" }}
               title="ล้างค่าตัวกรองและรีเฟรชข้อมูลล่าสุด"
@@ -540,6 +546,7 @@ const ListWellnessHub = () => {
             <div className="hub-delete-actions">
               <button
                 type="button"
+                id="hub-status-modal-cancel-btn"
                 className="btn-hub-delete-cancel"
                 disabled={isUpdatingStatus}
                 onClick={() => {
@@ -552,6 +559,7 @@ const ListWellnessHub = () => {
 
               <button
                 type="button"
+                id="hub-status-modal-confirm-btn"
                 className={isStatusActive(selectedHub.status) ? "btn-hub-delete-confirm" : "btn-hub-activate-confirm"}
                 disabled={isUpdatingStatus}
                 onClick={confirmToggleStatusHub}

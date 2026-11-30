@@ -492,7 +492,7 @@ const EditWellnessHub = () => {
 
         <div className="content-body">
           <div className="form-card">
-            <form onSubmit={handleSubmit} noValidate>
+            <form id="edit-wellness-hub-form" onSubmit={handleSubmit} noValidate>
               {/* สวิตช์ปรับสถานะสถานประกอบการ (Toggle Switch) */}
               <div
                 className="hub-status-container"
@@ -547,9 +547,10 @@ const EditWellnessHub = () => {
               </div>
               <div className="form-grid-2">
                 <div className="form-group">
-                  <label>ชื่อสถานประกอบการ *</label>
+                  <label htmlFor="edit-hub-name-input">ชื่อสถานประกอบการ *</label>
                   <input
                     type="text"
+                    id="edit-hub-name-input"
                     name="wellnessHubName"
                     maxLength={100}
                     value={formData.wellnessHubName}
@@ -560,8 +561,9 @@ const EditWellnessHub = () => {
                 </div>
 
                 <div className="form-group">
-                  <label>หมวดหมู่ธุรกิจ</label>
+                  <label htmlFor="edit-hub-category-select">หมวดหมู่ธุรกิจ</label>
                   <select
+                    id="edit-hub-category-select"
                     name="categoryId"
                     value={formData.categoryId}
                     onChange={handleChange}
@@ -583,6 +585,7 @@ const EditWellnessHub = () => {
                     <label>ประเภทใบรับรอง / มาตรฐาน (1 ใบต่อ 1 ช่อง)</label>
                     <button
                       type="button"
+                      id="edit-hub-add-cert-btn"
                       className="gov-btn-add-cert"
                       onClick={addCertField}
                     >
@@ -616,9 +619,10 @@ const EditWellnessHub = () => {
                 </div>
 
                 <div className="form-group">
-                  <label>เลขใบอนุญาตประกอบกิจการ</label>
+                  <label htmlFor="edit-hub-license-input">เลขใบอนุญาตประกอบกิจการ</label>
                   <input
                     type="text"
+                    id="edit-hub-license-input"
                     name="licenseId"
                     value={formData.licenseId}
                     readOnly
@@ -626,9 +630,10 @@ const EditWellnessHub = () => {
                 </div>
 
                 <div className="form-group">
-                  <label>ชื่อผู้ใช้งาน (Username)</label>
+                  <label htmlFor="edit-hub-username-input">ชื่อผู้ใช้งาน (Username)</label>
                   <input
                     type="text"
+                    id="edit-hub-username-input"
                     name="username"
                     value={formData.username || "-"}
                     readOnly
@@ -640,9 +645,10 @@ const EditWellnessHub = () => {
                   className={`form-group ${errors.telInformation ? "has-error" : ""
                     }`}
                 >
-                  <label>เบอร์โทรศัพท์ติดต่อ</label>
+                  <label htmlFor="edit-hub-tel-input">เบอร์โทรศัพท์ติดต่อ</label>
                   <input
                     type="text"
+                    id="edit-hub-tel-input"
                     name="telInformation"
                     maxLength={10}
                     value={formData.telInformation}
@@ -658,9 +664,10 @@ const EditWellnessHub = () => {
                 </div>
 
                 <div className="form-group full-width">
-                  <label>รายละเอียดสถานประกอบการ (ไม่บังคับ)</label>
+                  <label htmlFor="edit-hub-description-input">รายละเอียดสถานประกอบการ (ไม่บังคับ)</label>
                   <textarea
                     rows="4"
+                    id="edit-hub-description-input"
                     name="wellnessHubDescription"
                     maxLength={255}
                     value={formData.wellnessHubDescription}
@@ -741,9 +748,10 @@ const EditWellnessHub = () => {
               </div>
 
               <div className="form-group">
-                <label>รายละเอียดที่อยู่</label>
+                <label htmlFor="edit-hub-address-input">รายละเอียดที่อยู่</label>
                 <textarea
                   rows="3"
+                  id="edit-hub-address-input"
                   name="address"
                   maxLength={255}
                   value={formData.address}
@@ -755,8 +763,9 @@ const EditWellnessHub = () => {
 
               <div className="form-grid-2">
                 <div className="form-group">
-                  <label>อำเภอที่ตั้ง</label>
+                  <label htmlFor="edit-hub-district-select">อำเภอที่ตั้ง</label>
                   <select
+                    id="edit-hub-district-select"
                     name="districtId"
                     value={formData.districtId}
                     onChange={handleChange}
@@ -774,9 +783,10 @@ const EditWellnessHub = () => {
                 </div>
 
                 <div className="form-group">
-                  <label>ลิงก์ Google Maps (URL) *</label>
+                  <label htmlFor="edit-hub-maplink-input">ลิงก์ Google Maps (URL) *</label>
                   <input
                     type="text"
+                    id="edit-hub-maplink-input"
                     name="googleMapsLink"
                     value={formData.googleMapsLink}
                     onChange={handleChange}
@@ -787,11 +797,12 @@ const EditWellnessHub = () => {
               </div>
 
               <div className="form-actions">
-                <Link to="/listWellnesshub" className="btn-cancel">
+                <Link to="/listWellnesshub" id="edit-hub-cancel-btn" className="btn-cancel">
                   ยกเลิกรายการ
                 </Link>
                 <button
                   type="submit"
+                  id="edit-hub-submit-btn"
                   className="btn-save"
                   disabled={isLoading}
                   style={isLoading ? { opacity: 0.7, cursor: "not-allowed" } : {}}

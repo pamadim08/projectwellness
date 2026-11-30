@@ -436,6 +436,7 @@ function CreateOfficialArticle() {
                 </>
               )}
               <input
+                id="article-cover-input"
                 type="file"
                 hidden
                 accept=".png,.jpg,.jpeg,image/png,image/jpeg"
@@ -445,6 +446,7 @@ function CreateOfficialArticle() {
             {coverImage && (
               <button
                 type="button"
+                id="article-cover-remove-btn"
                 className="btn-remove-cover-image"
                 onClick={(e) => {
                   e.preventDefault();
@@ -459,8 +461,10 @@ function CreateOfficialArticle() {
             )}
           </div>
 
-          <label>หัวข้อบทความ (10-100 ตัวอักษร) *</label>
+          <label htmlFor="article-title-input">หัวข้อบทความ (10-100 ตัวอักษร) *</label>
           <input
+            id="article-title-input"
+            name="articleTitle"
             className="gov-input-field"
             maxLength={100}
             value={articleTitle}
@@ -469,8 +473,10 @@ function CreateOfficialArticle() {
           />
           <div className="char-counter">{articleTitle.length}/100</div>
 
-          <label>หมวดหมู่บทความ *</label>
+          <label htmlFor="article-category-select">หมวดหมู่บทความ *</label>
           <select
+            id="article-category-select"
+            name="articleCategory"
             className="gov-input-field"
             value={articleCategory}
             onChange={(e) => setArticleCategory(e.target.value)}
@@ -535,6 +541,7 @@ function CreateOfficialArticle() {
           </div>
 
           <div
+            id="article-content-editor"
             ref={editorRef}
             className="article-editor"
             contentEditable
@@ -548,6 +555,7 @@ function CreateOfficialArticle() {
           <div className="form-actions">
             <button
               type="button"
+              id="article-cancel-btn"
               className="btn-cancel"
               onClick={() => navigate(-1)}
             >
@@ -556,6 +564,7 @@ function CreateOfficialArticle() {
 
             <button
               type="button"
+              id="article-submit-btn"
               className="btn-save"
               onClick={handleSubmit}
               disabled={isSubmitting}

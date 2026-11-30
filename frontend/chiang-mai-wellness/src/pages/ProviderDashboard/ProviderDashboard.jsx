@@ -1560,6 +1560,7 @@ export default function ProviderDashboard() {
             <button
               type="button"
               className="provider-dashboard-state__logout"
+              id="provider-logout-btn"
               onClick={handleLogout}
             >
               <LogOut />
@@ -1626,6 +1627,7 @@ export default function ProviderDashboard() {
               <button
                 type="button"
                 className="provider-dashboard-button provider-dashboard-button--primary"
+                id="provider-edit-btn"
                 onClick={() => setEditing(true)}
               >
                 <Edit3 />
@@ -1636,6 +1638,7 @@ export default function ProviderDashboard() {
                 <button
                   type="button"
                   className="provider-dashboard-button provider-dashboard-button--secondary"
+                  id="provider-cancel-edit-btn"
                   onClick={cancelEditing}
                   disabled={saving}
                 >
@@ -1646,6 +1649,7 @@ export default function ProviderDashboard() {
                 <button
                   type="button"
                   className="provider-dashboard-button provider-dashboard-button--primary"
+                  id="provider-save-btn"
                   onClick={requestSave}
                   disabled={saving}
                 >
@@ -2736,6 +2740,7 @@ export default function ProviderDashboard() {
 
                         <button
                           type="button"
+                          id="provider-open-password-modal-btn"
                           className="provider-dashboard-change-pwd-btn"
                           onClick={handleOpenPasswordModal}
                         >
@@ -3084,6 +3089,7 @@ export default function ProviderDashboard() {
               <button
                 type="button"
                 className="provider-dashboard-button provider-dashboard-button--secondary"
+                id="provider-cancel-save-modal-btn"
                 onClick={() => setShowConfirmModal(false)}
                 disabled={saving}
               >
@@ -3093,6 +3099,7 @@ export default function ProviderDashboard() {
               <button
                 type="button"
                 className="provider-dashboard-button provider-dashboard-button--primary"
+                id="provider-confirm-save-modal-btn"
                 onClick={saveHubData}
                 disabled={saving}
               >
@@ -3153,7 +3160,7 @@ export default function ProviderDashboard() {
             <h2>เปลี่ยนรหัสผ่านเข้าสู่ระบบ</h2>
             <p>กำหนดรหัสผ่านใหม่สำหรับบัญชีผู้ประกอบการ (ความยาว 8 ตัวอักษรเท่านั้น)</p>
 
-            <form onSubmit={handleChangePasswordSubmit} className="provider-dashboard-pwd-modal-form">
+            <form id="provider-change-password-form" onSubmit={handleChangePasswordSubmit} className="provider-dashboard-pwd-modal-form">
               {passwordModalErrors.submit && (
                 <div className="provider-dashboard-pwd-modal-alert">
                   <AlertCircle size={16} />
@@ -3265,6 +3272,7 @@ export default function ProviderDashboard() {
                 <button
                   type="button"
                   className="provider-dashboard-button provider-dashboard-button--secondary"
+                  id="provider-password-modal-cancel-btn"
                   onClick={handleClosePasswordModal}
                   disabled={passwordModalSubmitting}
                 >
@@ -3272,6 +3280,7 @@ export default function ProviderDashboard() {
                 </button>
                 <button
                   type="submit"
+                  id="provider-password-modal-submit-btn"
                   className="provider-dashboard-button provider-dashboard-button--primary"
                   disabled={passwordModalSubmitting}
                 >

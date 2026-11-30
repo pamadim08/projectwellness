@@ -468,7 +468,7 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <button type="submit" className="homepage-search-v2__button">
+              <button id="homepage-search-submit-btn" type="submit" className="homepage-search-v2__button">
                 <Search aria-hidden="true" />
                 <span>ค้นหา</span>
               </button>

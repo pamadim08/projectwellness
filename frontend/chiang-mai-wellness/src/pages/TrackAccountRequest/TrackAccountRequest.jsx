@@ -184,6 +184,7 @@ export default function TrackAccountRequest() {
           </div>
 
           <form
+            id="track-request-form"
             className="track-request-search-form"
             onSubmit={handleSubmit}
             noValidate
@@ -192,6 +193,8 @@ export default function TrackAccountRequest() {
               <User className="track-request-search-input-icon" />
 
               <input
+                id="track-username-input"
+                name="username"
                 type="text"
                 value={username}
                 onChange={handleUsernameChange}
@@ -206,7 +209,7 @@ export default function TrackAccountRequest() {
               </span>
             </div>
 
-            <button type="submit" disabled={loading}>
+            <button type="submit" id="track-submit-btn" disabled={loading}>
               {loading ? (
                 <>
                   <LoaderCircle className="track-request-button-spinner" />
@@ -222,7 +225,7 @@ export default function TrackAccountRequest() {
           </form>
 
           {error && (
-            <div className="track-request-search-error" role="alert">
+            <div className="track-request-search-error" id="track-search-error" role="alert">
               <CircleAlert />
 
               <span>{error}</span>
@@ -238,7 +241,7 @@ export default function TrackAccountRequest() {
         )}
 
         {!loading && searched && !error && results.length === 0 && (
-          <section className="track-request-state track-request-state--empty">
+          <section className="track-request-state track-request-state--empty" id="track-empty-state">
             <div className="track-request-state__icon">
               <FileSearch2 />
             </div>
@@ -254,7 +257,7 @@ export default function TrackAccountRequest() {
         )}
 
         {!loading && results.length > 0 && (
-          <section className="track-request-results">
+          <section className="track-request-results" id="track-results-container">
             <div className="track-request-results__heading">
               <div>
                 <p>ผลการตรวจสอบ</p>

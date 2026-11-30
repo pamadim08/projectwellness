@@ -1334,6 +1334,7 @@ const CreateMainRoute = () => {
             {/* 📍 ปุ่มลอยมุมขวาบนของแผนที่ สไตล์ Admin สี่เหลี่ยมมุมฉาก */}
             <button
               type="button"
+              id="route-legend-modal-btn"
               onClick={() => setShowLegendModal(true)}
               style={{
                 position: "absolute",
@@ -1450,10 +1451,12 @@ const CreateMainRoute = () => {
           </div>
 
           <div className="gov-form-panel">
-            <form onSubmit={handleSubmitFinalForm}>
+            <form id="create-main-route-form" onSubmit={handleSubmitFinalForm}>
               <div className="gov-form-group">
-                <label className="gov-label-bold">ชื่อเส้นทางสุขภาพ*</label>
+                <label className="gov-label-bold" htmlFor="route-name-input">ชื่อเส้นทางสุขภาพ*</label>
                 <input
+                  id="route-name-input"
+                  name="routeName"
                   type="text"
                   maxLength={50}
                   className={`gov-input-text ${errors.routeName ? "gov-input-border-error" : ""
@@ -1471,8 +1474,10 @@ const CreateMainRoute = () => {
               </div>
 
               <div className="gov-form-group">
-                <label className="gov-label-bold">รายละเอียดเส้นทาง</label>
+                <label className="gov-label-bold" htmlFor="route-description-input">รายละเอียดเส้นทาง</label>
                 <textarea
+                  id="route-description-input"
+                  name="routeDescription"
                   maxLength={255}
                   className="gov-input-text"
                   style={{
@@ -1504,6 +1509,7 @@ const CreateMainRoute = () => {
 
                 <div className="gov-district-selector-block">
                   <select
+                    id="route-district-select"
                     className="gov-dropdown-select"
                     value={selectDistrictValue}
                     onChange={(event) =>
@@ -1523,6 +1529,7 @@ const CreateMainRoute = () => {
 
                   <button
                     type="button"
+                    id="route-add-district-btn"
                     className="gov-btn-add-item"
                     onClick={handleAddDistrictToOrderList}
                   >
@@ -1558,6 +1565,7 @@ const CreateMainRoute = () => {
                   <div className="gov-route-optimize-toolbar">
                     <button
                       type="button"
+                      id="route-auto-sort-btn"
                       className="gov-btn-optimize-sort"
                       onClick={handleAutoSortRoute}
                       title="คำนวณและจัดลำดับอำเภอใหม่อัตโนมัติ เพื่อให้ได้เส้นทางที่สั้นและต่อเนื่องที่สุด"
@@ -1809,6 +1817,7 @@ const CreateMainRoute = () => {
                         <i className="fa-solid fa-cloud-arrow-up"></i>
                         {imagePreview ? "เปลี่ยนรูปภาพ" : "เลือกรูปภาพ"}
                         <input
+                          id="route-image-input"
                           type="file"
                           accept=".png,.jpg,.jpeg,image/png,image/jpeg"
                           onChange={handleImageChange}
@@ -1819,6 +1828,7 @@ const CreateMainRoute = () => {
                       {imagePreview && (
                         <button
                           type="button"
+                          id="route-image-remove-btn"
                           className="gov-route-image-remove-button"
                           onClick={removeImage}
                         >
@@ -1852,6 +1862,7 @@ const CreateMainRoute = () => {
               <div className="gov-submit-bar">
                 <button
                   type="submit"
+                  id="route-submit-btn"
                   className="gov-btn-save"
                   disabled={isSubmitting}
                   style={isSubmitting ? { opacity: 0.7, cursor: "not-allowed" } : {}}
@@ -1859,7 +1870,7 @@ const CreateMainRoute = () => {
                   {isSubmitting ? "กำลังบันทึก..." : (id ? "บันทึกการแก้ไข" : "บันทึกข้อมูลเส้นทาง")}
                 </button>
 
-                <Link to="/listMainRoute" className="gov-btn-cancel">
+                <Link to="/listMainRoute" id="route-cancel-btn" className="gov-btn-cancel">
                   ยกเลิก
                 </Link>
               </div>

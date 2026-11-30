@@ -2104,7 +2104,7 @@ export default function RequestWellnessHubAccount() {
             </section>
 
             {formErrors.submit && (
-              <div className="request-account-submit-error" role="alert">
+              <div className="request-account-submit-error" id="request-account-submit-error" role="alert">
                 <CircleAlert />
                 {formErrors.submit}
               </div>
@@ -2119,6 +2119,7 @@ export default function RequestWellnessHubAccount() {
               <div className="request-account-form-actions__buttons">
                 <button
                   type="button"
+                  id="request-account-cancel-btn"
                   className="request-account-cancel-button"
                   onClick={() => navigate(-1)}
                   disabled={submitting}
@@ -2128,6 +2129,7 @@ export default function RequestWellnessHubAccount() {
 
                 <button
                   type="submit"
+                  id="request-account-submit-btn"
                   className="request-account-submit-button"
                   disabled={submitting}
                 >
@@ -2336,6 +2338,7 @@ function UserSubmissionModal({
             <div className="user-submit-actions">
               <button
                 type="button"
+                id="user-submit-track-btn"
                 className="user-submit-btn user-submit-btn--primary"
                 onClick={onTrack}
               >
@@ -2344,6 +2347,7 @@ function UserSubmissionModal({
               </button>
               <button
                 type="button"
+                id="user-submit-home-btn"
                 className="user-submit-btn user-submit-btn--secondary"
                 onClick={onHome}
               >
